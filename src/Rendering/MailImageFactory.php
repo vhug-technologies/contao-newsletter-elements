@@ -17,8 +17,24 @@ use Contao\StringUtil;
  */
 class MailImageFactory
 {
+    /** @var array<string, true> */
+    private array $skippedSvgs = [];
+
     public function __construct(private readonly Studio $studio)
     {
+    }
+
+    /**
+     * The SVG images left out since the last call, for the warnings of the mail preview.
+     *
+     * @return list<string>
+     */
+    public function takeSkippedSvgs(): array
+    {
+        $files = array_keys($this->skippedSvgs);
+        $this->skippedSvgs = [];
+
+        return $files;
     }
 
     /**
@@ -71,6 +87,8 @@ class MailImageFactory
         $src = (string) $img['src'];
 
         if (str_ends_with(strtolower($src), '.svg') || str_ends_with(strtolower($src), '.svgz')) {
+            $this->skippedSvgs[basename($figure->getImage()->getFilePath())] = true;
+
             return null;
         }
 

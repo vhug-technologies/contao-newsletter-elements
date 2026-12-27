@@ -67,6 +67,27 @@ class MailRulesTest extends TestCase
         $linter = new MailLinter();
 
         $this->assertSame([], $linter->check('<img src="https://example.com/a.png" alt="x"><a href="https://example.com">x</a>'));
-        $this->assertCount(5, $linter->check('<script></script><img src="a.webp"><a href="/x">x</a>'));
+        $this->assertSame(
+            ['nlWarnElement', 'nlWarnAlt', 'nlWarnSource', 'nlWarnFormat', 'nlWarnLink'],
+            array_column($linter->check('<script></script><img src="a.webp"><a href="/x">x</a>'), 0),
+        );
+    }
+
+    public function testWarnsAboutSkippedSvgImages(): void
+    {
+        $this->assertSame([['nlWarnSvg', 'logo.svg']], (new MailLinter())->check('<p>x</p>', ['logo.svg']));
+    }
+
+    public function testEveryLinterWarningIsTranslated(): void
+    {
+        preg_match_all("/'(nlWarn\w+)'/", file_get_contents(\dirname(__DIR__, 2).'/src/Rendering/MailLinter.php'), $keys);
+
+        foreach (['en', 'de'] as $language) {
+            $xlf = file_get_contents(\dirname(__DIR__, 2)."/contao/languages/$language/default.xlf");
+
+            foreach ($keys[1] as $key) {
+                $this->assertStringContainsString("id=\"MSC.$key\"", $xlf);
+            }
+        }
     }
 }

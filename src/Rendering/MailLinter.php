@@ -10,18 +10,24 @@ namespace VHUG\NewsletterElementsBundle\Rendering;
 class MailLinter
 {
     /**
-     * @return list<string>
+     * @param list<string> $skipped_svgs File names of the SVG images that were left out of the mail
+     *
+     * @return list<array{string, string}> Translation key (MSC.*) and its argument
      */
-    public function check(string $html): array
+    public function check(string $html, array $skipped_svgs = []): array
     {
         $warnings = [];
 
+        foreach ($skipped_svgs as $file) {
+            $warnings[] = ['nlWarnSvg', $file];
+        }
+
         if (preg_match('/<(script|picture|video|form|iframe)\b/i', $html, $match)) {
-            $warnings[] = "Element <$match[1]> does not work in mails";
+            $warnings[] = ['nlWarnElement', $match[1]];
         }
 
         if (\strlen($html) > 90 * 1024) {
-            $warnings[] = 'The HTML is larger than 90 KB, Gmail cuts off mails above 102 KB';
+            $warnings[] = ['nlWarnSize', ''];
         }
 
         preg_match_all('/<img\b[^>]*>/i', $html, $images);
@@ -31,15 +37,15 @@ class MailLinter
             $source = $src[1] ?? '';
 
             if (!str_contains($img, ' alt="') || str_contains($img, ' alt=""')) {
-                $warnings[] = 'Image without alternative text: '.basename($source);
+                $warnings[] = ['nlWarnAlt', basename($source)];
             }
 
             if (!str_starts_with($source, 'https://')) {
-                $warnings[] = 'Image source is not an absolute https URL: '.$source;
+                $warnings[] = ['nlWarnSource', $source];
             }
 
             if (preg_match('/\.(svg|webp|avif)(\?|$)/i', $source)) {
-                $warnings[] = 'Image format not supported by all mail clients: '.basename($source);
+                $warnings[] = ['nlWarnFormat', basename($source)];
             }
         }
 
@@ -47,10 +53,10 @@ class MailLinter
 
         foreach ($links[1] as $href) {
             if (!preg_match('@^(https?:|mailto:|tel:|#)@i', $href)) {
-                $warnings[] = 'Link is not absolute: '.$href;
+                $warnings[] = ['nlWarnLink', $href];
             }
         }
 
-        return array_values(array_unique($warnings));
+        return array_values(array_unique($warnings, SORT_REGULAR));
     }
 }

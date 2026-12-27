@@ -18,10 +18,10 @@
         <source>classic</source>
       </trans-unit>
       <trans-unit id="MSC.nlTeaser">
-        <source>Teaser (archive)</source>
+        <source>Content (not sent)</source>
       </trans-unit>
       <trans-unit id="MSC.nlTeaserHelp">
-        <source>This issue has elements, they are the mail. This text is only the teaser.</source>
+        <source>This issue has elements: they are the e-mail and the web view. This text only shows up in the back end issue list, and would be sent if no element were visible.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendElements">
         <source>This newsletter consists of elements. The preview below does not show them: use "Mail preview" in the list or send a test e-mail.</source>
@@ -70,6 +70,30 @@
       </trans-unit>
       <trans-unit id="MSC.nlWarnings">
         <source>Please check:</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnElement">
+        <source>The element &lt;%s&gt; does not work in e-mails</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSize">
+        <source>The HTML is larger than 90 KB, Gmail cuts off mails above 102 KB</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnAlt">
+        <source>Image without alternative text: %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSource">
+        <source>The image source is not an absolute https URL: %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnFormat">
+        <source>Image format not supported by all e-mail clients: %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnLink">
+        <source>The link is not absolute: %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSvg">
+        <source>SVG image left out of the e-mail, please use JPG or PNG: %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlShowText">
+        <source>Show plain text version</source>
       </trans-unit>
       <trans-unit id="CTE.newsletter">
         <source>Newsletter elements</source>

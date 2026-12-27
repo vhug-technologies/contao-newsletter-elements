@@ -183,11 +183,17 @@ class NewsletterDcaListener
         };
     }
 
+    /**
+     * The visibility rule of ContentModel::findPublishedByPidAndTable(), as used by the renderer.
+     */
     private function countElements(int $id): int
     {
+        $time = Date::floorToMinute();
+
         return (int) $this->connection->fetchOne(
-            "SELECT COUNT(*) FROM tl_content WHERE pid=? AND ptable='tl_newsletter' AND invisible=0",
-            [$id],
+            "SELECT COUNT(*) FROM tl_content WHERE pid=? AND ptable='tl_newsletter' AND tstamp!=0
+                AND invisible=0 AND (start='' OR start<=?) AND (stop='' OR stop>?)",
+            [$id, $time, $time],
         );
     }
 

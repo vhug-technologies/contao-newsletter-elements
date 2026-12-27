@@ -18,10 +18,10 @@
         <source>classic</source><target>klassisch</target>
       </trans-unit>
       <trans-unit id="MSC.nlTeaser">
-        <source>Teaser (archive)</source><target>Teaser (Archiv)</target>
+        <source>Content (not sent)</source><target>Inhalt (wird nicht versendet)</target>
       </trans-unit>
       <trans-unit id="MSC.nlTeaserHelp">
-        <source>This issue has elements, they are the mail. This text is only the teaser.</source><target>Diese Ausgabe hat Elemente, sie bilden die Mail. Dieser Text ist nur der Teaser.</target>
+        <source>This issue has elements: they are the e-mail and the web view. This text only shows up in the back end issue list, and would be sent if no element were visible.</source><target>Diese Ausgabe hat Elemente: Sie bilden die E-Mail und die Web-Ansicht. Dieser Text erscheint nur in der Ausgabenliste im Backend und würde versendet, wenn kein Element sichtbar wäre.</target>
       </trans-unit>
       <trans-unit id="MSC.nlSendElements">
         <source>This newsletter consists of elements. The preview below does not show them: use "Mail preview" in the list or send a test e-mail.</source><target>Dieser Newsletter besteht aus Elementen. Die Vorschau unten zeigt sie nicht: nutze "Mail-Vorschau" in der Liste oder sende eine Test-Mail.</target>
@@ -70,6 +70,30 @@
       </trans-unit>
       <trans-unit id="MSC.nlWarnings">
         <source>Please check:</source><target>Bitte prüfen:</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnElement">
+        <source>The element &lt;%s&gt; does not work in e-mails</source><target>Das Element &lt;%s&gt; funktioniert in E-Mails nicht</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSize">
+        <source>The HTML is larger than 90 KB, Gmail cuts off mails above 102 KB</source><target>Das HTML ist größer als 90 KB, Gmail schneidet Mails über 102 KB ab</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnAlt">
+        <source>Image without alternative text: %s</source><target>Bild ohne Alternativtext: %s</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSource">
+        <source>The image source is not an absolute https URL: %s</source><target>Die Bildquelle ist keine absolute https-URL: %s</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnFormat">
+        <source>Image format not supported by all e-mail clients: %s</source><target>Bildformat wird nicht von allen E-Mail-Programmen unterstützt: %s</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnLink">
+        <source>The link is not absolute: %s</source><target>Der Link ist nicht absolut: %s</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlWarnSvg">
+        <source>SVG image left out of the e-mail, please use JPG or PNG: %s</source><target>SVG-Bild fehlt in der E-Mail, bitte JPG oder PNG verwenden: %s</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlShowText">
+        <source>Show plain text version</source><target>Nur-Text-Version anzeigen</target>
       </trans-unit>
       <trans-unit id="CTE.newsletter">
         <source>Newsletter elements</source><target>Newsletter-Elemente</target>

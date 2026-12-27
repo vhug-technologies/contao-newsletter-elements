@@ -20,6 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Csrf\CsrfToken;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use VHUG\NewsletterElementsBundle\Rendering\MailImageFactory;
 use VHUG\NewsletterElementsBundle\Rendering\MailLinter;
 use VHUG\NewsletterElementsBundle\Rendering\NewsletterRenderer;
 
@@ -38,6 +39,7 @@ class NewsletterActions
         private readonly TranslatorInterface $translator,
         private readonly NewsletterRenderer $renderer,
         private readonly MailLinter $linter,
+        private readonly MailImageFactory $images,
         private readonly string $contaoCsrfTokenName,
     ) {
     }
@@ -58,21 +60,19 @@ class NewsletterActions
         $newsletter['template'] = $newsletter['template'] ?: ($channel['template'] ?? '');
         $this->renderer->reset();
 
-        if ('text' === $this->requestStack->getCurrentRequest()->query->get('part')) {
-            throw new ResponseException(new Response($this->renderer->renderText($newsletter), 200, ['Content-Type' => 'text/plain; charset=UTF-8']));
+        $request = $this->requestStack->getCurrentRequest();
+
+        if ('text' === $request->query->get('part')) {
+            // As when sending: a filled "text" field replaces the generated text
+            $text = '' === trim((string) $newsletter['text']) ? $this->renderer->renderText($newsletter) : (string) $newsletter['text'];
+
+            throw new ResponseException(new Response($text, 200, ['Content-Type' => 'text/plain; charset=UTF-8']));
         }
 
         $html = $this->renderer->renderHtml($newsletter);
-        $warnings = $this->linter->check($html);
+        $info = $this->previewInfo($html, $request->getRequestUri().'&part=text');
 
-        if ($warnings) {
-            $box = '<div style="background:#fff3cd;color:#000;padding:8px 16px;font:14px/20px sans-serif"><strong>'
-                .htmlspecialchars($this->trans('nlWarnings')).'</strong><br>'
-                .implode('<br>', array_map('htmlspecialchars', $warnings)).'</div>';
-            $html = preg_replace_callback('/<body[^>]*>/', static fn (array $match): string => $match[0].$box, $html, 1);
-        }
-
-        throw new ResponseException(new Response($html));
+        throw new ResponseException(new Response(preg_replace_callback('/<body[^>]*>/', static fn (array $match): string => $match[0].$info, $html, 1)));
     }
 
     /**
@@ -110,6 +110,26 @@ class NewsletterActions
 
         $this->framework->getAdapter(Message::class)->addInfo($this->trans($changed ? 'nlCancelled' : 'nlNothingToDo'));
         $this->back($newsletter);
+    }
+
+    /**
+     * The box on top of the preview. It is not part of the mail.
+     */
+    private function previewInfo(string $html, string $text_url): string
+    {
+        $lines = [];
+
+        foreach ($this->linter->check($html, $this->images->takeSkippedSvgs()) as [$key, $argument]) {
+            $lines[] = htmlspecialchars(\sprintf($this->trans($key), $argument));
+        }
+
+        if ($lines) {
+            array_unshift($lines, '<strong>'.htmlspecialchars($this->trans('nlWarnings')).'</strong>');
+        }
+
+        $lines[] = '<a href="'.htmlspecialchars($text_url).'" style="color:#000;text-decoration:underline">'.htmlspecialchars($this->trans('nlShowText')).'</a>';
+
+        return '<div style="background:'.(\count($lines) > 1 ? '#fff3cd' : '#eee').';color:#000;padding:8px 16px;font:14px/20px sans-serif">'.implode('<br>', $lines).'</div>';
     }
 
     /**

@@ -24,28 +24,28 @@
         <source>Without this approval nothing is sent automatically.</source><target>Ohne diese Freigabe wird nichts automatisch versendet.</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendState.0">
-        <source>Versandstatus</source>
+        <source>Send state</source><target>Versandstatus</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendState.1">
-        <source>idle, sending, sent, failed oder dryrun. Wird nur vom Cron geschrieben.</source>
+        <source>idle, sending, sent, failed or dryrun. Written by the cron only.</source><target>idle, sending, sent, failed oder dryrun. Wird nur vom Cron geschrieben.</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendTotal.0">
-        <source>Empfänger</source>
+        <source>Recipients</source><target>Empfänger</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendTotal.1">
-        <source>Anzahl der Empfänger des geplanten Versands. Wird nur vom Cron geschrieben.</source>
+        <source>Number of recipients of the scheduled send. Written by the cron only.</source><target>Anzahl der Empfänger des geplanten Versands. Wird nur vom Cron geschrieben.</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendDone.0">
-        <source>Versendet</source>
+        <source>Sent</source><target>Versendet</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendDone.1">
-        <source>Bisher vom geplanten Versand verschickte Mails. Wird nur vom Cron geschrieben.</source>
+        <source>Number of mails sent so far by the scheduled send. Written by the cron only.</source><target>Bisher vom geplanten Versand verschickte Mails. Wird nur vom Cron geschrieben.</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendError.0">
-        <source>Letzter Fehler</source>
+        <source>Last error</source><target>Letzter Fehler</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.sendError.1">
-        <source>Fehlermeldung eines fehlgeschlagenen Versands. Wird nur vom Cron geschrieben.</source>
+        <source>Error message of a failed send. Written by the cron only.</source><target>Fehlermeldung eines fehlgeschlagenen Versands. Wird nur vom Cron geschrieben.</target>
       </trans-unit>
       <trans-unit id="tl_newsletter.nlPreview.0">
         <source>Mail preview</source><target>Mail-Vorschau</target>
