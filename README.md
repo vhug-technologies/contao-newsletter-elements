@@ -55,8 +55,8 @@ newsletter element types in their user group.
 ## Writing an issue
 
 Open the elements of an issue in the newsletter list. As soon as an issue has one visible element,
-the elements are the mail and the content field is only the teaser. The "text" field of the issue,
-if filled, replaces the generated plain text.
+the elements are the mail and the web view, and the content field is not sent. The "text" field of
+the issue, if filled, replaces the generated plain text.
 
 Simple tokens such as `##email##` work as in core.
 
@@ -78,6 +78,8 @@ site (at 10 mails every five minutes at most 120 an hour). It is not run if
 `contao.cron.web_listener` is disabled.
 
 - **Test send only** mails the test recipients of the channel and leaves the issue unsent.
+  The approval stays set: after the test run, do not just untick "Test send only" and save, that
+  starts the real send at the next cron run (if "Send at" has passed). Untick the approval first.
 - Nobody gets an issue twice: every address is logged before its mail goes out. If a process is killed,
   single mails may be missing, never doubled. The log is deleted 30 days after the issue was sent.
 - A lock prevents parallel runs. The lock of a killed run or request expires after 10 minutes, then the
@@ -190,6 +192,8 @@ Use tables and inline styles: mail clients do not support modern CSS.
 ## Limits
 
 - The core archive list shows no teaser; the core reader shows the elements.
+- Matomo campaign parameters are ticked by default in news teaser elements. Untick them there if
+  the links should stay without parameters.
 - No tracking, no click statistics, no drag and drop builder.
 
 ## Tests
