@@ -1,5 +1,5 @@
 {
-    "name": "vhugtech/contao-newsletter-elements",
+    "name": "vhug-technologies/contao-newsletter-elements",
     "description": "Content elements and scheduled sending for the Contao newsletter",
     "type": "contao-bundle",
     "license": "LGPL-3.0-or-later",
