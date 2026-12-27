@@ -1,13 +1,13 @@
 # Contao Newsletter Elements
 
 Content elements and scheduled sending for the newsletter of Contao 5.7 and 6.x (PHP 8.3+).
-The core newsletter stays in charge of channels, recipients, double opt-in, unsubscribe and sending.
+Contao's official newsletter bundle (`contao/newsletter-bundle`) stays in charge of channels, recipients, double opt-in, unsubscribe and sending.
 
 ## Features
 
 - Build an issue from elements: headline and text, image, text and image, button, divider or spacer, news teasers (with the news bundle).
 - Table based mails with inlined CSS, dark mode and a generated plain text part. As in Contao, images are embedded in the mail unless "External images" is ticked in the issue.
-- Used by the core "send" page including its preview mail, plus a "Mail preview" button in the issue list.
+- Used by the "send" page of the newsletter bundle, including its preview mail, plus a "Mail preview" button in the issue list.
 - Issues without elements are sent as before from the content field.
 - Scheduled send by cron with approval, batches, lock, send log, test send and alert mail.
 
@@ -58,7 +58,7 @@ Open the elements of an issue in the newsletter list. As soon as an issue has on
 the elements are the mail and the web view, and the content field is not sent. The "text" field of
 the issue, if filled, replaces the generated plain text.
 
-Simple tokens such as `##email##` work as in core.
+Simple tokens such as `##email##` work as in the newsletter bundle.
 
 ## Scheduled send
 
@@ -84,7 +84,7 @@ site (at 10 mails every five minutes at most 120 an hour). It is not run if
   single mails may be missing, never doubled. The log is deleted 30 days after the issue was sent.
 - A lock prevents parallel runs. The lock of a killed run or request expires after 10 minutes, then the
   next run continues from the send log.
-- Addresses the server refuses (SMTP 550, 551, 553) are deactivated, as in core.
+- Addresses the server refuses (SMTP 550, 551, 553) are deactivated, as in the newsletter bundle.
 - If more than 5 % of a batch (at least two mails) fail, or nothing gets through, the send stops
   and an alert is mailed. It is not retried automatically: fix the cause, then use "Continue send".
   The alert uses the same mail server, so also watch the log if that server is down.
@@ -117,8 +117,8 @@ vhug_newsletter_elements:
         web_time_budget: 10           # seconds
         failure_threshold: 5          # percent of a batch
         alert_recipient: ~            # default: Contao administrator address
-        synchronous: true             # false: use the "mailer" service as core does (no failure detection)
-        skip_inactive_members: true   # core rule: skip addresses of disabled members
+        synchronous: true             # false: use the "mailer" service as the newsletter bundle does (no failure detection)
+        skip_inactive_members: true   # rule of the newsletter bundle: skip addresses of disabled members
         log_retention_days: 30
 ```
 
@@ -191,7 +191,7 @@ Use tables and inline styles: mail clients do not support modern CSS.
 
 ## Limits
 
-- The core archive list shows no teaser; the core reader shows the elements.
+- The newsletter list module of the newsletter bundle shows no teaser; its newsletter reader shows the elements.
 - Matomo campaign parameters are ticked by default in news teaser elements. Untick them there if
   the links should stay without parameters.
 - No tracking, no click statistics, no drag and drop builder.
