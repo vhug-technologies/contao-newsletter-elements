@@ -60,6 +60,8 @@ class TemplatesTest extends TestCase
         $this->assertStringContainsString('&lt;B&gt;', $html);
         // Conditional comments for Outlook survive the inliner
         $this->assertStringContainsString('<!--[if mso]></td><td width="276" valign="top"><![endif]-->', $html);
+        // The frame collapses table borders, which would drop the radius of the button
+        $this->assertMatchesRegularExpression('/<table role="presentation"[^>]*style="[^"]*border-collapse: ?separate;[^>]*>\s*(<tbody>\s*)?<tr>\s*<td[^>]*bgcolor="#1a4fa0"/', $html);
         // Theme values are not escaped in the inlined CSS
         $this->assertMatchesRegularExpression('/<a href="https:\/\/example.com" style="color: #1a4fa0;/', $html);
 

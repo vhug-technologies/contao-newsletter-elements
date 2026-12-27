@@ -1,11 +1,12 @@
-{# The table cell carries the colour, so the button also works in Outlook #}
+{# The table cell carries the colour, so the button also works in Outlook.
+   "separate" inline, because frames collapse table borders and that drops the radius of the cell. #}
 {% extends "@Contao/newsletter_element/_base.html.twig" %}
 
 {% block content %}
 {% set primary = style == 'primary' %}
 {% set background = primary ? theme.button_background : theme.card_background %}
 {% set color = primary ? theme.button_color : theme.button_background %}
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"{% if align == 'center' %} align="center" style="margin:0 auto;"{% endif %}>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"{% if align == 'center' %} align="center"{% endif %} style="border-collapse:separate;{% if align == 'center' %}margin:0 auto;{% endif %}">
 <tr>
 <td align="center" bgcolor="{{ background }}" style="background-color:{{ background }};border:2px solid {{ theme.button_background }};border-radius:{{ theme.button_radius }};">
 <a href="{{ url }}" style="display:block;padding:12px 24px;font-family:{{ theme.font_family }};font-size:16px;line-height:20px;font-weight:700;color:{{ color }};text-decoration:none;">{{ label }}</a>
