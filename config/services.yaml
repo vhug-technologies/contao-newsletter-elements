@@ -7,7 +7,6 @@ services:
             array $sendConfig: '%vhug_newsletter_elements.scheduled_send%'
             string $projectDir: '%kernel.project_dir%'
             $contaoCsrfTokenName: '%contao.csrf_token_name%'
-            Symfony\Component\Mailer\Transport\TransportInterface $transports: '@mailer.transports'
             Psr\Log\LoggerInterface $logger: '@monolog.logger.contao.cron'
             Psr\Clock\ClockInterface $clock: '@clock'
 
@@ -22,6 +21,22 @@ services:
             - ../src/Rendering/RenderContext.php
             - ../src/ScheduledSend/Issue.php
             - ../src/ScheduledSend/RunResult.php
+
+    # Contao's mailer on top of the transports, so that mails skip the messenger queue.
+    # Derived from the core definition, because its constructor differs between Contao
+    # versions. "framework.mailer.override_from" is deliberately not applied.
+    vhug_newsletter_elements.mailer.direct:
+        class: Symfony\Component\Mailer\Mailer
+        autowire: false
+        arguments:
+            - '@mailer.transports'
+
+    vhug_newsletter_elements.mailer:
+        parent: contao.mailer
+        autowire: false
+        arguments:
+            index_0: '@vhug_newsletter_elements.mailer.direct'
+            $overrideFrom: null
 
     # Loaded with System::importStatic() by the back end module
     VHUG\NewsletterElementsBundle\Backend\NewsletterActions:

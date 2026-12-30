@@ -4,15 +4,10 @@ declare(strict_types=1);
 
 namespace VHUG\NewsletterElementsBundle\ScheduledSend;
 
-use Contao\CoreBundle\Mailer\AvailableTransports;
-use Contao\CoreBundle\Mailer\ContaoMailer;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
-use Symfony\Component\Mailer\Mailer;
 use Symfony\Component\Mailer\MailerInterface;
-use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Component\Mime\RawMessage;
 
 /**
@@ -22,17 +17,12 @@ use Symfony\Component\Mime\RawMessage;
  */
 class SynchronousMailer implements MailerInterface
 {
-    private readonly MailerInterface $mailer;
-
     private bool $transportError = false;
 
     public function __construct(
-        TransportInterface $transports,
-        #[Autowire(service: 'contao.mailer.available_transports')]
-        AvailableTransports $availableTransports,
-        RequestStack $requestStack,
+        #[Autowire(service: 'vhug_newsletter_elements.mailer')]
+        private readonly MailerInterface $mailer,
     ) {
-        $this->mailer = new ContaoMailer(new Mailer($transports), $availableTransports, $requestStack);
     }
 
     /**
