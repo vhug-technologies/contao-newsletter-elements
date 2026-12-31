@@ -190,8 +190,9 @@ class ScheduledSendRunner
 
     private function fail(Issue $issue, string $error, int $sent = 0, int $failed = 0, int $total = 0): RunResult
     {
-        $done = $this->storage->countDone($issue->id);
-        $total = $total ?: $done + $this->storage->countRemaining($issue);
+        // A test goes to the test recipients only, so the subscribers are not the measure
+        $done = $issue->testOnly ? $sent : $this->storage->countDone($issue->id);
+        $total = $total ?: ($issue->testOnly ? \count($issue->testRecipients) : $done + $this->storage->countRemaining($issue));
 
         $this->storage->progress($issue->id, $done, $total, time());
         $this->storage->markFailed($issue->id, $error);
