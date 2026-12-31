@@ -38,14 +38,25 @@ class DbalSendStorage implements SendStorageInterface
             (int) $row['pid'],
             (string) $row['channelTitle'],
             (bool) $row['sendTestOnly'],
-            array_values(array_filter(array_map('trim', StringUtil::trimsplit(',', (string) $row['nl_testRecipients'])))),
+            self::parseRecipients((string) $row['nl_testRecipients']),
         );
+    }
+
+    /**
+     * The test recipients of a channel, separated by commas.
+     *
+     * @return list<string>
+     */
+    public static function parseRecipients(string $list): array
+    {
+        return array_values(array_filter(array_map('trim', StringUtil::trimsplit(',', $list))));
     }
 
     public function acquireLock(int $id, int $now): bool
     {
         return 1 === (int) $this->connection->executeStatement(
-            "UPDATE tl_newsletter n SET n.sendState='sending', n.sendLock=:now, n.sendError=''
+            "UPDATE tl_newsletter n SET n.sendDone=IF(n.sendState='idle', 0, n.sendDone), n.sendTotal=IF(n.sendState='idle', 0, n.sendTotal),
+                    n.sendState='sending', n.sendLock=:now, n.sendError=''
                 WHERE n.id=:id AND ".self::DUE.' AND (n.sendLock=0 OR n.sendLock<:stale)',
             ['id' => $id, 'now' => $now, 'stale' => $now - self::LOCK_TIMEOUT],
         );
@@ -128,12 +139,17 @@ class DbalSendStorage implements SendStorageInterface
 
     public function markDryRun(int $id): void
     {
-        $this->connection->update('tl_newsletter', ['sendState' => 'dryrun', 'sendLock' => 0], ['id' => $id]);
+        // Not if the test has been cancelled meanwhile
+        $this->connection->update('tl_newsletter', ['sendState' => 'dryrun', 'sendLock' => 0], ['id' => $id, 'sendState' => 'sending']);
     }
 
     public function markFailed(int $id, string $error): void
     {
-        $this->connection->update('tl_newsletter', ['sendState' => 'failed', 'sendLock' => 0, 'sendError' => mb_substr($error, 0, 255)], ['id' => $id]);
+        // A test which has been cancelled meanwhile stays cancelled
+        $this->connection->executeStatement(
+            "UPDATE tl_newsletter SET sendState='failed', sendLock=0, sendError=? WHERE id=? AND NOT (sendState='idle' AND sendTestOnly=1)",
+            [mb_substr($error, 0, 255), $id],
+        );
     }
 
     public function purgeLog(int $before): void

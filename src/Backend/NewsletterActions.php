@@ -41,6 +41,7 @@ class NewsletterActions
         private readonly MailLinter $linter,
         private readonly MailImageFactory $images,
         private readonly string $contaoCsrfTokenName,
+        private readonly SendStatus $status,
     ) {
     }
 
@@ -83,22 +84,42 @@ class NewsletterActions
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
 
+        if ('failed' !== $newsletter['sendState']) {
+            $this->info('nlNothingToDo', $newsletter);
+        }
+
+        // The mode or the recipients may have changed since the confirm dialog was built
+        if ($this->status->continueHash($newsletter) !== $this->requestStack->getCurrentRequest()->query->get('confirm')) {
+            $this->info('nlContinueChanged', $newsletter);
+        }
+
+        $counts = $this->status->freshCounts($newsletter);
         $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendState='sending', sendApproved=1, sendLock=0, sendError='' WHERE id=? AND sendState='failed'",
-            [$newsletter['id']],
+            "UPDATE tl_newsletter SET sendState='sending', sendApproved=1, sendLock=0, sendError='', sendDone=?, sendTotal=? WHERE id=? AND sendState='failed'",
+            [$counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
         );
 
-        $this->framework->getAdapter(Message::class)->addInfo($this->trans($changed ? 'nlContinued' : 'nlNothingToDo'));
-        $this->back($newsletter);
+        $message = $newsletter['sendTestOnly'] ? 'nlContinuedTest' : 'nlContinued';
+        $this->info($changed ? $message : 'nlNothingToDo', $newsletter);
     }
 
     /**
      * Removes the approval. A partly sent issue becomes "failed", so it can be continued.
+     * A test goes back to "idle", unless subscribers already got the issue.
      */
     public function cancelSend(DataContainer $dc): void
     {
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
+
+        if ($newsletter['sendTestOnly'] && 'sent' !== $newsletter['sendState'] && !$this->connection->fetchOne('SELECT 1 FROM tl_newsletter_send_log WHERE pid=?', [$newsletter['id']])) {
+            $changed = $this->connection->executeStatement(
+                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0, sendState='idle', sendDone=0, sendTotal=0, sendError='' WHERE id=? AND sendApproved=1",
+                [$newsletter['id']],
+            );
+
+            $this->info($changed ? 'nlCancelledTest' : 'nlNothingToDo', $newsletter);
+        }
 
         $changed = $this->connection->executeStatement(
             "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
@@ -108,8 +129,7 @@ class NewsletterActions
             [$this->trans('nlCancelledPartly'), $newsletter['id']],
         );
 
-        $this->framework->getAdapter(Message::class)->addInfo($this->trans($changed ? 'nlCancelled' : 'nlNothingToDo'));
-        $this->back($newsletter);
+        $this->info($changed ? 'nlCancelled' : 'nlNothingToDo', $newsletter);
     }
 
     /**
@@ -153,6 +173,15 @@ class NewsletterActions
         if (!$this->tokenManager->isTokenValid(new CsrfToken($this->contaoCsrfTokenName, $token))) {
             throw new AccessDeniedException('Invalid request token');
         }
+    }
+
+    /**
+     * Show a message on the list of the channel.
+     */
+    private function info(string $key, array $newsletter): never
+    {
+        $this->framework->getAdapter(Message::class)->addInfo($this->trans($key));
+        $this->back($newsletter);
     }
 
     private function back(array $newsletter): never

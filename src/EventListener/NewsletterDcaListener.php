@@ -21,6 +21,7 @@ use Doctrine\DBAL\Connection;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use VHUG\NewsletterElementsBundle\Backend\SendStatus;
 
 class NewsletterDcaListener
 {
@@ -31,6 +32,7 @@ class NewsletterDcaListener
         private readonly TranslatorInterface $translator,
         #[Autowire(service: 'contao.cron')]
         private readonly Cron $cron,
+        private readonly SendStatus $status,
     ) {
     }
 
@@ -62,7 +64,7 @@ class NewsletterDcaListener
 
         // A manual send must not run next to or on top of a scheduled send
         if ('send' === $key && \in_array($row['sendState'], ['sending', 'failed'], true)) {
-            $messages->addError($this->trans('nlSendBlocked'));
+            $messages->addError($this->trans($this->status->isTest($row) ? 'nlSendBlockedTest' : 'nlSendBlocked'));
 
             throw new RedirectResponseException($this->listUrl($row));
         }
@@ -77,7 +79,9 @@ class NewsletterDcaListener
         }
 
         if ('send' === $key && $row['sendApproved']) {
-            $messages->addInfo($this->trans('nlSendScheduled'));
+            $messages->addInfo($this->status->isTest($row)
+                ? \sprintf($this->trans('nlSendScheduledTest'), $this->status->countTestRecipients($row))
+                : $this->trans('nlSendScheduled'));
         }
 
         if (!$edit) {
@@ -100,29 +104,68 @@ class NewsletterDcaListener
     #[AsCallback(table: 'tl_newsletter', target: 'list.operations.nlContinue.button')]
     public function continueButton(DataContainerOperation $operation): void
     {
-        if ('failed' !== ($operation->getRecord()['sendState'] ?? null)) {
+        $row = $operation->getRecord();
+
+        if ('failed' !== ($row['sendState'] ?? null)) {
             $operation->hide();
+
+            return;
         }
+
+        if ($this->status->isTest($row)) {
+            $operation['label'] = $this->trans('nlContinueTest');
+            $operation['title'] = \sprintf($this->trans('nlContinueTestTitle'), $row['id']);
+        }
+
+        // The confirm dialog of core, as for "delete". The hash lets the action check that
+        // the dialog still told the truth when it was confirmed
+        $question = json_encode($this->status->continueQuestion($row), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+
+        $operation['href'] .= '&confirm='.$this->status->continueHash($row);
+        $operation['attributes']->set('data-action', 'contao--scroll-offset#store');
+        $operation['attributes']->set('onclick', 'if(!confirm('.$question.'))return false');
     }
 
     #[AsCallback(table: 'tl_newsletter', target: 'list.operations.nlCancel.button')]
     public function cancelButton(DataContainerOperation $operation): void
     {
-        if (empty($operation->getRecord()['sendApproved']) || 'sent' === ($operation->getRecord()['sendState'] ?? null)) {
+        $row = $operation->getRecord();
+
+        if (empty($row['sendApproved']) || 'sent' === ($row['sendState'] ?? null)) {
             $operation->hide();
+
+            return;
+        }
+
+        if ($this->status->isTest($row)) {
+            $operation['label'] = $this->trans('nlCancelTest');
+            $operation['title'] = \sprintf($this->trans('nlCancelTestTitle'), $row['id']);
         }
     }
 
     /**
-     * Saving a dry run or a cancelled issue again allows the next scheduled send.
+     * Saving a finished test again allows the next scheduled send, and saving without
+     * the approval cancels a test. Numbers of an earlier attempt do not survive.
      */
     #[AsCallback(table: 'tl_newsletter', target: 'config.onsubmit')]
     public function onSubmit(DataContainer $dc): void
     {
-        $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendState='idle', sendError='' WHERE id=? AND sendState='dryrun'",
-            [$dc->id],
-        );
+        $row = $this->connection->fetchAssociative('SELECT * FROM tl_newsletter WHERE id=?', [$dc->id]);
+
+        if (!$row) {
+            return;
+        }
+
+        $cancelledTest = $row['sendTestOnly']
+            && !$row['sendApproved']
+            && \in_array($row['sendState'], ['sending', 'failed'], true)
+            && !$this->connection->fetchOne('SELECT 1 FROM tl_newsletter_send_log WHERE pid=?', [$row['id']]);
+
+        if ('dryrun' === $row['sendState'] || $cancelledTest) {
+            $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendError' => '', 'sendLock' => 0, 'sendDone' => 0, 'sendTotal' => 0], ['id' => $row['id']]);
+        } elseif ('failed' === $row['sendState']) {
+            $this->connection->update('tl_newsletter', $this->status->freshCounts($row), ['id' => $row['id']]);
+        }
     }
 
     #[AsCallback(table: 'tl_newsletter', target: 'config.ondelete')]
@@ -173,12 +216,22 @@ class NewsletterDcaListener
     {
         $date = static fn (mixed $time): string => $time ? Date::parse(Config::get('datimFormat'), (int) $time) : '-';
 
-        return match (true) {
-            'sending' === $row['sendState'] => \sprintf($this->trans('nlStateSending'), $row['sendDone'], $row['sendTotal']),
-            'failed' === $row['sendState'] => \sprintf($this->trans('nlStateFailed'), $row['sendDone'], $row['sendTotal']),
-            'sent' === $row['sendState'] => \sprintf($this->trans('nlStateSent'), $date($row['date'])),
-            'dryrun' === $row['sendState'] => $this->trans('nlStateDryRun'),
-            (bool) $row['sendTestOnly'] => \sprintf($this->trans('nlStateTestPlanned'), $date($row['sendAt'])),
+        if ($this->status->isTest($row)) {
+            // Never the stored numbers: they may come from a send to the subscribers
+            $count = $this->status->countTestRecipients($row);
+
+            return match ($row['sendState']) {
+                'sending' => \sprintf($this->trans('nlStateTestSending'), $count),
+                'failed' => \sprintf($this->trans('nlStateTestFailed'), $count),
+                'dryrun' => \sprintf($this->trans('nlStateDryRun'), $count),
+                default => \sprintf($this->trans('nlStateTestPlanned'), $date($row['sendAt']), $count),
+            };
+        }
+
+        return match ($row['sendState']) {
+            'sending' => \sprintf($this->trans('nlStateSending'), $row['sendDone'], $row['sendTotal']),
+            'failed' => \sprintf($this->trans('nlStateFailed'), $row['sendDone'], $row['sendTotal']),
+            'sent' => \sprintf($this->trans('nlStateSent'), $date($row['date'])),
             default => \sprintf($this->trans('nlStatePlanned'), $date($row['sendAt'])),
         };
     }

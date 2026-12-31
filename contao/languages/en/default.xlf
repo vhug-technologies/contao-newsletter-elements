@@ -39,7 +39,7 @@
         <source>scheduled for %s</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateTestPlanned">
-        <source>test send scheduled for %s</source>
+        <source>test send scheduled for %s, %s test recipient(s)</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateSending">
         <source>sending, %s of %s</source>
@@ -51,7 +51,49 @@
         <source>sent %s</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateDryRun">
-        <source>test send done</source>
+        <source>test send done, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStateTestSending">
+        <source>test send running, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStateTestFailed">
+        <source>test send failed, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueTest">
+        <source>Continue test send</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueTestTitle">
+        <source>Continue the failed test send of newsletter ID %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelTest">
+        <source>Cancel scheduled test send</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelTestTitle">
+        <source>Cancel the scheduled test send of newsletter ID %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmContinueTest">
+        <source>Continue the test send? Test mail to %s test recipient(s).</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmContinue">
+        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only).</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmQueued">
+        <source>Warning: a mail may still be in the mail queue. If you continue, that recipient can get it a second time.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueChanged">
+        <source>Nothing was sent: the send mode or the recipients have changed since this page was loaded. Please click again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinuedTest">
+        <source>The test send continues with the next cron run.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelledTest">
+        <source>The scheduled test send has been cancelled.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedTest">
+        <source>The scheduled test send of this issue is running or has failed. Use "Continue test send" or "Cancel scheduled test send", or save the issue without the approval.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendScheduledTest">
+        <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source>
       </trans-unit>
       <trans-unit id="MSC.nlContinued">
         <source>The send continues with the next cron run.</source>

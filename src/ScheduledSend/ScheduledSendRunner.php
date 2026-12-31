@@ -71,6 +71,7 @@ class ScheduledSendRunner
             return $this->fail($issue, "$failed test mail(s) rejected by the transport, see the system log", $sent, $failed);
         }
 
+        $this->storage->progress($issue->id, $sent, $sent, time());
         $this->storage->markDryRun($issue->id);
 
         return new RunResult(RunResult::DRY_RUN, $issue->id, $sent);
