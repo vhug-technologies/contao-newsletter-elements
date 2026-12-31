@@ -59,6 +59,10 @@ foreach ([
         'sql' => $sql,
     ];
 }
+
+// On copying, Contao empties a "doNotCopy" field unless the DCA names a default. The cron
+// only takes "idle", the default of the database does not count here
+$GLOBALS['TL_DCA']['tl_newsletter']['fields']['sendState']['default'] = 'idle';
 $GLOBALS['TL_DCA']['tl_newsletter']['fields']['sendLock'] = [
     'eval' => ['doNotCopy' => true],
     'sql' => ['type' => 'integer', 'unsigned' => true, 'default' => 0],

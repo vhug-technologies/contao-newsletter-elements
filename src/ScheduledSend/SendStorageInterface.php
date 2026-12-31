@@ -10,6 +10,15 @@ interface SendStorageInterface
     public const LOCK_TIMEOUT = 600;
 
     /**
+     * Sets issues with an empty state to "idle", which copies got before 0.9.9. Where
+     * such an issue is approved and due, the approval is removed, so that nothing old
+     * goes out by surprise.
+     *
+     * @return list<Issue> The issues which lost their approval
+     */
+    public function repairEmptyStates(int $now): array;
+
+    /**
      * The oldest approved issue that is due and not locked.
      */
     public function findDueIssue(int $now): Issue|null;

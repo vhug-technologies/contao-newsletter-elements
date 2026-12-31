@@ -28,6 +28,32 @@ class DbalSendStorage implements SendStorageInterface
     {
     }
 
+    public function repairEmptyStates(int $now): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            "SELECT n.id, n.subject, n.pid, c.title AS channelTitle FROM tl_newsletter n
+                LEFT JOIN tl_newsletter_channel c ON c.id=n.pid WHERE n.sendState='' ORDER BY n.id",
+        );
+        $removed = [];
+
+        foreach ($rows as $row) {
+            // One statement each, so that parallel runs report an issue only once
+            $due = $this->connection->executeStatement(
+                "UPDATE tl_newsletter SET sendState='idle', sendApproved=0
+                    WHERE id=? AND sendState='' AND sendApproved=1 AND sendAt!='' AND CAST(CONCAT('0', sendAt) AS UNSIGNED)<=?",
+                [$row['id'], $now],
+            );
+
+            if ($due) {
+                $removed[] = new Issue((int) $row['id'], (string) $row['subject'], (int) $row['pid'], (string) $row['channelTitle']);
+            } else {
+                $this->connection->executeStatement("UPDATE tl_newsletter SET sendState='idle' WHERE id=? AND sendState=''", [$row['id']]);
+            }
+        }
+
+        return $removed;
+    }
+
     public function findDueIssue(int $now): Issue|null
     {
         $row = $this->connection->fetchAssociative(

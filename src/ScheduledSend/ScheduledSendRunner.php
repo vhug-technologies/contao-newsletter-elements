@@ -33,6 +33,8 @@ class ScheduledSendRunner
         $started = $this->seconds();
         $this->storage->purgeLog($now - 86400 * $this->sendConfig['log_retention_days']);
 
+        $this->repairEmptyStates($now);
+
         $issue = $this->storage->findDueIssue($now);
 
         if (null === $issue) {
@@ -47,6 +49,23 @@ class ScheduledSendRunner
             return $issue->testOnly ? $this->sendTest($issue) : $this->sendBatch($issue, $now, $web, $web ? $started + $this->webTimeBudget() : null);
         } catch (\Throwable $exception) {
             return $this->fail($issue, $exception->getMessage());
+        }
+    }
+
+    private function repairEmptyStates(int $now): void
+    {
+        if (!$removed = $this->storage->repairEmptyStates($now)) {
+            return;
+        }
+
+        foreach ($removed as $issue) {
+            $this->logger->error(\sprintf('Newsletter %d was approved and overdue with an empty send state: the approval has been removed', $issue->id));
+        }
+
+        try {
+            $this->alert->approvalRemoved($removed);
+        } catch (\Throwable $exception) {
+            $this->logger->critical('The alert mail about the removed approval could not be sent: '.$exception->getMessage());
         }
     }
 

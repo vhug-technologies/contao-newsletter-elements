@@ -80,6 +80,11 @@ class InMemoryStorage implements SendStorageInterface
         return \count($this->log);
     }
 
+    public function repairEmptyStates(int $now): array
+    {
+        return [];
+    }
+
     public function scheduledSendStarted(int $id): bool
     {
         return $this->log || ($this->sent && \in_array($this->state, ['sending', 'failed'], true));
