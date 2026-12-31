@@ -20,6 +20,7 @@ services:
             - ../src/Element/NewsListElement.php
             - ../src/Rendering/RenderContext.php
             - ../src/ScheduledSend/Issue.php
+            - ../src/ScheduledSend/MailerBypassedException.php
             - ../src/ScheduledSend/MailerContainer.php
             - ../src/ScheduledSend/RunResult.php
 

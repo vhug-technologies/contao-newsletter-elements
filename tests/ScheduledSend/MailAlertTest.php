@@ -12,6 +12,7 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Mailer\Mailer;
 use VHUG\NewsletterElementsBundle\ScheduledSend\Issue;
 use VHUG\NewsletterElementsBundle\ScheduledSend\MailAlert;
+use VHUG\NewsletterElementsBundle\ScheduledSend\MailerBypassedException;
 use VHUG\NewsletterElementsBundle\ScheduledSend\SynchronousMailer;
 
 class MailAlertTest extends TestCase
@@ -31,7 +32,15 @@ class MailAlertTest extends TestCase
         $this->assertStringNotContainsString('one@example.com', $text);
     }
 
-    private function alert(Issue $issue, int $done, int $total): string
+    public function testWarnsAboutAQueuedMail(): void
+    {
+        $issue = new Issue(3, 'Subject', 1, 'Channel');
+
+        $this->assertStringContainsString('sends it again', $this->alert($issue, 1, 5, (new MailerBypassedException('a@example.com'))->getMessage()));
+        $this->assertStringNotContainsString('sends it again', $this->alert($issue, 1, 5));
+    }
+
+    private function alert(Issue $issue, int $done, int $total, string $error = 'Connection refused'): string
     {
         $config = $this->createStub(Adapter::class);
         $config->method('__call')->willReturn('admin@example.com');
@@ -41,7 +50,7 @@ class MailAlertTest extends TestCase
 
         $transport = new RecordingTransport('main');
         $alert = new MailAlert($framework, new SynchronousMailer(new Mailer($transport)), new NullLogger(), ['alert_recipient' => null]);
-        $alert->failed($issue, $done, $total, 'Connection refused');
+        $alert->failed($issue, $done, $total, $error);
 
         return (string) $transport->sent[0]->getTextBody();
     }

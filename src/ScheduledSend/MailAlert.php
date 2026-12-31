@@ -45,6 +45,9 @@ class MailAlert implements AlertInterface
                     ? 'Test send to: '.(implode(', ', $issue->testRecipients) ?: 'no test recipients')."\nSent: $done of $total\n"
                     : "Sent: $done of $total\n")
                 ."Error: $error\n\n"
+                .(MailerBypassedException::matches($error)
+                    ? "Warning: this mail may be waiting in the mail queue and can still arrive. The recipient does not count as sent, so \"Continue send\" sends it again.\n\n"
+                    : '')
                 ."Fix the cause, then use \"Continue send\" in the newsletter back end.\n",
             ));
     }
