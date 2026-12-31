@@ -41,7 +41,9 @@ class MailAlert implements AlertInterface
                 "The scheduled send of a newsletter has stopped and is not retried automatically.\n\n"
                 ."Issue: $issue->subject (ID $issue->id)\n"
                 ."Channel: $issue->channelTitle\n"
-                ."Sent: $done of $total\n"
+                .($issue->testOnly
+                    ? 'Test send to: '.(implode(', ', $issue->testRecipients) ?: 'no test recipients')."\nSent: $done of $total\n"
+                    : "Sent: $done of $total\n")
                 ."Error: $error\n\n"
                 ."Fix the cause, then use \"Continue send\" in the newsletter back end.\n",
             ));

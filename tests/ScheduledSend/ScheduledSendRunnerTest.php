@@ -26,6 +26,8 @@ class ScheduledSendRunnerTest extends TestCase
     /** @var list<string> */
     private array $alerts = [];
 
+    private array $counts = [];
+
     private \Closure|null $beforeSend = null;
 
     private MockClock $clock;
@@ -205,6 +207,15 @@ class ScheduledSendRunnerTest extends TestCase
         $this->assertSame(RunResult::NOTHING, $this->run_($storage)->status);
     }
 
+    public function testAFailedTestSendCountsTheTestRecipientsOnly(): void
+    {
+        $storage = new InMemoryStorage(['a@x.test', 'b@x.test', 'c@x.test'], true, ['t@x.test', 'u@x.test']);
+        $this->results = ['u@x.test' => DispatcherInterface::ERROR];
+
+        $this->assertSame(RunResult::FAILED, $this->run_($storage)->status);
+        $this->assertSame([[1, 2]], $this->counts);
+    }
+
     private function run_(InMemoryStorage $storage, array $config = [], bool $web = false): RunResult
     {
         $dispatcher = $this->createStub(DispatcherInterface::class);
@@ -223,6 +234,7 @@ class ScheduledSendRunnerTest extends TestCase
         $alert->method('failed')->willReturnCallback(
             function (Issue $issue, int $done, int $total, string $error): void {
                 $this->alerts[] = $error;
+                $this->counts[] = [$done, $total];
             },
         );
 
