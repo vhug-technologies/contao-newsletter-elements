@@ -78,14 +78,14 @@ class NewsletterActions
     }
 
     /**
-     * Resume a failed send. Recipients in the send log are not mailed again.
+     * Resume a stopped send. Recipients in the send log are not mailed again.
      */
     public function continueSend(DataContainer $dc): void
     {
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
 
-        if ('failed' !== $newsletter['sendState']) {
+        if (!$this->status->canContinue($newsletter)) {
             $this->info('nlNothingToDo', $newsletter);
         }
 
@@ -95,9 +95,13 @@ class NewsletterActions
         }
 
         $counts = $this->status->freshCounts($newsletter);
+        // The cron only takes an issue whose date has passed
+        $now = time();
         $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendState='sending', sendApproved=1, sendLock=0, sendError='', sendDone=?, sendTotal=? WHERE id=? AND sendState='failed'",
-            [$counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
+            "UPDATE tl_newsletter n SET n.sendAt=IF(n.sendState='idle' AND (n.sendAt='' OR CAST(CONCAT('0', n.sendAt) AS UNSIGNED)>?), ?, n.sendAt),
+                n.sendState='sending', n.sendApproved=1, n.sendLock=0, n.sendError='', n.sendDone=?, n.sendTotal=?
+                WHERE n.id=? AND (n.sendState='failed' OR (n.sendState='idle' AND n.sendTestOnly=0 AND ".DbalSendStorage::STARTED.'))',
+            [$now, (string) $now, $counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
         );
 
         $message = $newsletter['sendTestOnly'] ? 'nlContinuedTest' : 'nlContinued';

@@ -105,13 +105,19 @@
         <source>The scheduled send of this issue has stopped, and "Test send only" is ticked. Fix the cause first, then untick "Test send only", click "Save", then "Continue send".</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlockedPartly">
-        <source>Some subscribers already have this issue from the scheduled send, so it cannot be sent to all of them again.</source>
+        <source>Some subscribers already have this issue from the scheduled send. Use "Continue send" in the list: only the others get it. If "Test send only" is ticked, untick it and click "Save" first.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendMarkedSent">
         <source>This issue is marked as sent: subscribers may already have it. Sending it here mails it to all of them again.</source>
       </trans-unit>
       <trans-unit id="MSC.nlMarkedSent">
         <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedMeanwhile">
+        <source>The scheduled send has just started on this issue. Nothing was sent by hand.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStoppedBeforeTest">
+        <source>The scheduled send to the subscribers had stopped before this test send.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendScheduledTest">
         <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source>

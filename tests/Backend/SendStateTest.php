@@ -12,6 +12,7 @@ use Contao\DataContainer;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -247,7 +248,8 @@ class SendStateTest extends TestCase
      * One sentence for every combination: nobody who may already have the issue gets
      * it again, and an issue which nobody has can still be sent.
      */
-    public function testNobodyGetsTheIssueTwiceAndAFreshOneStillGoesOut(): void
+    #[DataProvider('states')]
+    public function testNobodyGetsTheIssueTwiceAndAFreshOneStillGoesOut(string $state): void
     {
         $steps = [
             'cron' => fn () => $this->cron(),
@@ -261,61 +263,193 @@ class SendStateTest extends TestCase
         ];
         $subscribers = array_map(static fn (int $number): string => "reader$number@example.com", range(1, 7));
 
-        foreach (['idle', 'sending', 'failed', 'sent', 'dryrun'] as $state) {
-            foreach ([0, 1] as $sent) {
-                foreach ([0, 3] as $logged) {
-                    foreach ([0, 1] as $test) {
-                        foreach ([0, 1] as $approved) {
-                            $case = "state $state, sent $sent, log $logged, test $test, approved $approved";
-                            $start = ['sendState' => $state, 'sent' => $sent, 'sendTestOnly' => $test, 'sendApproved' => $approved, 'sendTotal' => 5];
+        // Without a commit after every statement this is many times faster
+        $this->db->beginTransaction();
 
-                            // "sent" without a log may come from a send by hand. Only a send which is
-                            // running or has failed shows that it was the scheduled one
-                            $mayHaveIt = match (true) {
-                                'sent' === $state => $subscribers,
-                                $logged > 0 => \array_slice($subscribers, 0, $logged),
-                                $sent && \in_array($state, ['idle', 'dryrun'], true) => $subscribers,
-                                default => [],
-                            };
+        foreach ([0, 1] as $sent) {
+            foreach ([0, 3] as $logged) {
+                foreach ([0, 1] as $test) {
+                    foreach ([0, 1] as $approved) {
+                        $case = "state $state, sent $sent, log $logged, test $test, approved $approved";
 
-                            // Every state which the buttons lead to, one example of each way there
-                            $seen = [];
-                            $queue = [[]];
-                            $complete = false;
+                        // "sent" without a log may come from a send by hand. Only a send which is
+                        // running or has failed shows that it was the scheduled one
+                        $mayHaveIt = match (true) {
+                            'sent' === $state => $subscribers,
+                            $logged > 0 => \array_slice($subscribers, 0, $logged),
+                            $sent && \in_array($state, ['idle', 'dryrun'], true) => $subscribers,
+                            default => [],
+                        };
 
-                            while (null !== $path = array_shift($queue)) {
-                                foreach ([...array_keys($steps), null] as $next) {
-                                    $this->reset($start, $logged);
-                                    $this->mails = [];
+                        $this->reset(['sendState' => $state, 'sent' => $sent, 'sendTestOnly' => $test, 'sendApproved' => $approved, 'sendTotal' => 5], $logged);
 
-                                    foreach (null === $next ? $path : [...$path, $next] as $step) {
-                                        $steps[$step]();
-                                    }
+                        // Every state which the buttons lead to, one example of each way there.
+                        // Each is kept as it is in the database, so no way is walked twice
+                        $seen = [];
+                        $queue = [[[], $this->snapshot(), []]];
+                        $complete = false;
 
-                                    $readers = array_values(array_intersect($this->mails, $subscribers));
-                                    $trail = $case.': '.implode(', ', [...$path, $next]);
-                                    $this->assertSame([], array_values(array_intersect($readers, $mayHaveIt)), $trail);
-                                    $this->assertSame(array_unique($readers), $readers, $trail);
-                                    $complete = $complete || 7 === \count($readers);
+                        while (null !== $node = array_shift($queue)) {
+                            [$path, $snapshot, $mails] = $node;
+                            $changed = true;
 
-                                    $row = $this->row();
-                                    $key = implode('|', [$row['sendState'], $row['sent'], $row['sendApproved'], $row['sendTestOnly'], $row['sendError'], \count($this->mails) > 0, $this->db->fetchOne('SELECT COUNT(*) FROM tl_newsletter_send_log')]);
+                            foreach ($steps as $name => $step) {
+                                if ($changed) {
+                                    $this->restore($snapshot);
+                                }
 
-                                    if (null !== $next && !isset($seen[$key]) && \count($path) < 4) {
-                                        $seen[$key] = true;
-                                        $queue[] = [...$path, $next];
-                                    }
+                                $this->mails = $mails;
+                                $step();
+
+                                $readers = array_values(array_intersect($this->mails, $subscribers));
+                                $trail = $case.': '.implode(', ', [...$path, $name]);
+                                $this->assertSame([], array_values(array_intersect($readers, $mayHaveIt)), $trail);
+                                $this->assertSame(array_unique($readers), $readers, $trail);
+                                $complete = $complete || 7 === \count($readers);
+
+                                $after = $this->snapshot();
+                                $changed = $after !== $snapshot;
+                                [$row, $log] = $after;
+                                $key = implode('|', [$row['sendState'], $row['sent'], $row['sendApproved'], $row['sendTestOnly'], $row['sendError'], [] !== $this->mails, \count($log)]);
+
+                                if (!isset($seen[$key]) && \count($path) < 4) {
+                                    $seen[$key] = true;
+                                    $queue[] = [[...$path, $name], $after, $this->mails];
                                 }
                             }
+                        }
 
-                            if (!$sent && !$logged && 'sent' !== $state) {
-                                $this->assertTrue($complete, "Never goes out: $case");
-                            }
+                        if (!$sent && !$logged && 'sent' !== $state) {
+                            $this->assertTrue($complete, "Never goes out: $case");
                         }
                     }
                 }
             }
         }
+
+        $this->db->rollBack();
+    }
+
+    public static function states(): iterable
+    {
+        foreach (['idle', 'sending', 'failed', 'sent', 'dryrun'] as $state) {
+            yield $state => [$state];
+        }
+    }
+
+    public function testIssuesCopiedWithAnEmptyStateAreRepairedOnce(): void
+    {
+        $this->issue(['sendState' => '']);
+        $this->db->insert('tl_newsletter', ['id' => 2, 'sendState' => '', 'sendAt' => (string) (time() + 3600)]);
+        $this->db->insert('tl_newsletter', ['id' => 3, 'sendState' => '', 'sendApproved' => 0]);
+
+        $alerts = [];
+        $alert = $this->createStub(AlertInterface::class);
+        $alert->method('approvalRemoved')->willReturnCallback(static function (array $issues) use (&$alerts): void {
+            $alerts[] = array_column($issues, 'id');
+        });
+
+        $this->cron($alert);
+        $this->cron($alert);
+
+        $this->assertSame([[1]], $alerts, 'One alert, and only for the overdue approval');
+        $this->assertSame([], $this->mails);
+        $this->assertSame(
+            [['idle', 0], ['idle', 1], ['idle', 0]],
+            array_map(static fn (array $row): array => [$row['sendState'], (int) $row['sendApproved']], $this->db->fetchAllAssociative('SELECT * FROM tl_newsletter ORDER BY id')),
+        );
+
+        $this->db->update('tl_newsletter', ['sendAt' => '1'], ['id' => 2]);
+        $this->cron($alert);
+
+        $this->assertCount(7, $this->mails, 'A future date stays approved and goes out');
+    }
+
+    public function testAManualSendDoesNotStartWhenTheCronWasFaster(): void
+    {
+        $this->issue([]);
+
+        // The cron takes the issue after the send page has read it
+        $storage = new class($this->db) extends DbalSendStorage {
+            public function __construct(private readonly Connection $db)
+            {
+                parent::__construct($db);
+            }
+
+            public function scheduledSendStarted(int $id): bool
+            {
+                $result = parent::scheduledSendStarted($id);
+                $this->acquireLock($id, time());
+
+                return $result;
+            }
+        };
+        $this->status = new SendStatus($this->db, $storage, $this->translator());
+
+        try {
+            $this->openSendPage(['token' => 'current'], 'current');
+            $this->fail('The manual send must not start');
+        } catch (RedirectResponseException) {
+        }
+
+        $this->assertSame(['sending', 1], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
+        $this->assertSame(['MSC.nlSendBlockedMeanwhile'], $this->messages);
+    }
+
+    /**
+     * As 0.9.8 could leave it: failed, tested, saved.
+     */
+    public function testAnEmptyDateDoesNotBreakTheStatementsWhichReadIt(): void
+    {
+        $this->issue(['sent' => 1, 'date' => '', 'sendAt' => '']);
+        $this->log(3);
+
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->press('cancelSend');
+
+        $this->assertSame('failed', $this->row()['sendState']);
+    }
+
+    public function testAPartlySentIssueLeftAtIdleCanBeContinued(): void
+    {
+        $this->issue(['sent' => 1, 'date' => '1', 'sendAt' => (string) (time() + 3600)]);
+        $this->log(3);
+
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+
+        $this->assertSame(['reader4@example.com', 'reader5@example.com', 'reader6@example.com', 'reader7@example.com'], $this->mails);
+        $this->assertSame('sent', $this->row()['sendState']);
+    }
+
+    /**
+     * Core sets the date with every send by hand: after the log, everybody may have it.
+     */
+    public function testAPartlySentIssueWhichWasThenSentByHandIsNotContinued(): void
+    {
+        foreach (['idle', 'dryrun'] as $state) {
+            $this->reset(['sent' => 1, 'date' => '2', 'sendState' => $state], 3);
+
+            $this->assertFalse($this->status->canContinue($this->row()));
+            $this->save();
+            $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+            $this->cron();
+
+            $this->assertSame([], $this->mails, $state);
+        }
+    }
+
+    public function testShowsTheStoredMarkerInTheLanguageOfTheUser(): void
+    {
+        $this->issue(['sent' => 1, 'sendState' => 'dryrun', 'sendTestOnly' => 1, 'sendError' => DbalSendStorage::STOPPED_BEFORE_TEST]);
+
+        $request = new Request(['table' => 'tl_newsletter', 'act' => 'edit', 'id' => 1]);
+        $this->requestStack->push($request);
+        $this->listener()->onLoad();
+        $this->requestStack->pop();
+
+        $this->assertContains('MSC.nlStoppedBeforeTest', $this->messages);
+        $this->assertNotContains(DbalSendStorage::STOPPED_BEFORE_TEST, $this->messages);
     }
 
     /**
@@ -341,6 +475,14 @@ class SendStateTest extends TestCase
         $this->save();
 
         $this->assertState('idle', 0, 0);
+    }
+
+    protected function tearDown(): void
+    {
+        // A failed test must not leave its locks to the next one
+        while (isset($this->db) && $this->db->isTransactionActive()) {
+            $this->db->rollBack();
+        }
     }
 
     private function partlySent(array $data): void
@@ -409,10 +551,25 @@ class SendStateTest extends TestCase
     {
         $this->db->executeStatement('DELETE FROM tl_newsletter');
         $this->db->executeStatement('DELETE FROM tl_newsletter_send_log');
-        $this->issue($data);
+        $this->issue(['id' => 1, ...$data]);
 
         if ($logged) {
             $this->log($logged);
+        }
+    }
+
+    private function snapshot(): array
+    {
+        return [$this->row(), $this->db->fetchAllAssociative('SELECT * FROM tl_newsletter_send_log ORDER BY recipient')];
+    }
+
+    private function restore(array $snapshot): void
+    {
+        [$row, $log] = $snapshot;
+        $this->reset($row, 0);
+
+        foreach ($log as $entry) {
+            $this->db->insert('tl_newsletter_send_log', $entry);
         }
     }
 
@@ -425,7 +582,7 @@ class SendStateTest extends TestCase
         $this->listener()->onSubmit($this->dc());
     }
 
-    private function cron(): void
+    private function cron(AlertInterface|null $alert = null): void
     {
         $dispatcher = $this->createStub(DispatcherInterface::class);
         $dispatcher->method('dispatch')->willReturnCallback(function (Issue $issue, \Closure $batch): void {
@@ -437,7 +594,7 @@ class SendStateTest extends TestCase
         });
 
         $config = ['batch_size' => 50, 'web_batch_size' => 10, 'web_time_budget' => 10, 'failure_threshold' => 5, 'skip_inactive_members' => true, 'log_retention_days' => 30000];
-        $runner = new ScheduledSendRunner(new DbalSendStorage($this->db), $dispatcher, $this->createStub(AlertInterface::class), new NullLogger(), new NativeClock(), $config);
+        $runner = new ScheduledSendRunner(new DbalSendStorage($this->db), $dispatcher, $alert ?? $this->createStub(AlertInterface::class), new NullLogger(), new NativeClock(), $config);
         $runner->run(time());
     }
 

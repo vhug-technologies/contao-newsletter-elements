@@ -23,6 +23,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use VHUG\NewsletterElementsBundle\Backend\SendStatus;
+use VHUG\NewsletterElementsBundle\ScheduledSend\DbalSendStorage;
 
 class NewsletterDcaListener
 {
@@ -71,11 +72,24 @@ class NewsletterDcaListener
                 throw new RedirectResponseException($this->listUrl($row));
             }
 
-            if (\in_array($row['sendState'], ['idle', 'dryrun'], true)) {
+            if (\in_array($row['sendState'], ['idle', 'dryrun', ''], true)) {
                 if ($this->startsManualSend($request)) {
                     // It replaces the scheduled send, and it ends a finished test: the
                     // "sent" flag must not be read as the work of the scheduled send
-                    $this->connection->update('tl_newsletter', ['sendApproved' => 0, 'sendState' => 'idle', 'sendError' => '', 'sendDone' => 0, 'sendTotal' => 0], ['id' => $id]);
+                    // Only if the cron has not been faster, decided by the statement itself
+                    $this->connection->executeStatement(
+                        "UPDATE tl_newsletter SET sendApproved=0, sendState='idle', sendError='', sendDone=0, sendTotal=0
+                            WHERE id=? AND sendState IN ('idle', 'dryrun', '')",
+                        [$id],
+                    );
+
+                    // Not the affected rows: there may have been nothing to change
+                    if ('idle' !== $this->connection->fetchOne('SELECT sendState FROM tl_newsletter WHERE id=?', [$id])) {
+                        $messages->addError($this->trans('nlSendBlockedMeanwhile'));
+
+                        throw new RedirectResponseException($this->listUrl($row));
+                    }
+
                     $row['sendApproved'] = 0;
                 } elseif ($row['sent']) {
                     $messages->addInfo($this->trans('nlSendMarkedSent'));
@@ -106,7 +120,8 @@ class NewsletterDcaListener
             $messages->addInfo(StringUtil::specialchars($this->describeState($row)));
 
             if ($row['sendError']) {
-                $messages->addError(StringUtil::specialchars($row['sendError']));
+                $error = DbalSendStorage::STOPPED_BEFORE_TEST === $row['sendError'] ? $this->trans('nlStoppedBeforeTest') : $row['sendError'];
+                $messages->addError(StringUtil::specialchars($error));
             }
         }
 
@@ -120,7 +135,7 @@ class NewsletterDcaListener
     {
         $row = $operation->getRecord();
 
-        if ('failed' !== ($row['sendState'] ?? null)) {
+        if (!$this->status->canContinue($row)) {
             $operation->hide();
 
             return;
@@ -177,7 +192,7 @@ class NewsletterDcaListener
         // An approval would promise a send which never happens
         if ($row['sendApproved'] && $row['sent'] && ('idle' === $state || ('dryrun' === $state && !$started))) {
             $this->connection->update('tl_newsletter', ['sendApproved' => 0], ['id' => $row['id']]);
-            $this->framework->getAdapter(Message::class)->addInfo($this->trans('nlMarkedSent'));
+            $this->framework->getAdapter(Message::class)->addInfo($this->trans($started ? 'nlSendBlockedPartly' : 'nlMarkedSent'));
         }
 
         if ($started && ('dryrun' === $state || ('sending' === $state && !$row['sendApproved']))) {

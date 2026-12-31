@@ -16,8 +16,14 @@ class DbalSendStorage implements SendStorageInterface
     /**
      * SQL for scheduledSendStarted(), for statements which must decide and change in one
      * step. A send by hand is refused while an issue is "sending" or "failed".
+     *
+     * The scheduled send sets "date" with its first mail, core sets it anew with every
+     * send by hand. A date after the whole log therefore means that the issue has been
+     * sent by hand since, and everybody may have it.
      */
-    public const STARTED = "(EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id) OR (n.sent=1
+    public const STARTED = "(EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id
+            HAVING COUNT(*)>0 AND MAX(s.tstamp)>=CAST(CONCAT('0', n.date) AS UNSIGNED)) OR (n.sent=1
+        AND NOT EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id)
         AND (n.sendState IN ('sending', 'failed') OR (n.sendState='dryrun' AND n.sendError='".self::STOPPED_BEFORE_TEST."'))))";
 
     private const DUE = "n.sendApproved=1 AND n.sendAt!='' AND CAST(n.sendAt AS UNSIGNED)<=:now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";

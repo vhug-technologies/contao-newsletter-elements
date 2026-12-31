@@ -44,6 +44,16 @@ class SendStatus
     }
 
     /**
+     * Whether "Continue send" is offered. Besides a failed send, that is an issue which
+     * 0.9.8 could leave at "idle" with a part of the subscribers in the log.
+     */
+    public function canContinue(array $row): bool
+    {
+        return 'failed' === ($row['sendState'] ?? null)
+            || ('idle' === ($row['sendState'] ?? null) && !$row['sendTestOnly'] && $this->scheduledSendStarted($row));
+    }
+
+    /**
      * The numbers to store when a send starts again or stops, so that none of an
      * earlier attempt (or of the other mode) remain. Once the send to the
      * subscribers has started they are always those of the subscribers.
