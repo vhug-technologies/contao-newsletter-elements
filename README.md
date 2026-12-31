@@ -80,6 +80,7 @@ site (at 10 mails every five minutes at most 120 an hour). It is not run if
 - **Test send only** mails the test recipients of the channel and leaves the issue unsent.
   If you untick it for an approved issue: with "Send at" in the future the approval stays and the
   message names the subscribers and the date. If the date has passed, the approval is removed.
+  A test which failed is over in the same way. A stopped send to the subscribers stays "failed".
 - Nobody gets an issue twice: every address is logged before its mail goes out. If a process is killed,
   single mails may be missing, never doubled. The log is deleted 30 days after the issue was sent.
 - A send by hand is not logged. The scheduled send therefore never starts on an issue marked as sent,
