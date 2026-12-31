@@ -82,6 +82,9 @@ site (at 10 mails every five minutes at most 120 an hour). It is not run if
   starts the real send at the next cron run (if "Send at" has passed). Untick the approval first.
 - Nobody gets an issue twice: every address is logged before its mail goes out. If a process is killed,
   single mails may be missing, never doubled. The log is deleted 30 days after the issue was sent.
+- A send by hand is not logged. The scheduled send therefore never starts on an issue marked as sent,
+  and never continues one unless the log or a stopped scheduled send shows that it began it.
+  Sending by hand removes the approval.
 - A lock prevents parallel runs. The lock of a killed run or request expires after 10 minutes, then the
   next run continues from the send log.
 - Addresses the server refuses (SMTP 550, 551, 553) are deactivated, as in the newsletter bundle.
