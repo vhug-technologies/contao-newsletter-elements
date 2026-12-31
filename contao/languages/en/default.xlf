@@ -36,7 +36,7 @@
         <source>No command line cron job has run recently. The send then relies on the web cron: small batches, only while the website is visited.</source>
       </trans-unit>
       <trans-unit id="MSC.nlStatePlanned">
-        <source>scheduled for %s</source>
+        <source>scheduled for %s, %s subscriber(s)</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateTestPlanned">
         <source>test send scheduled for %s, %s test recipient(s)</source>
@@ -111,13 +111,13 @@
         <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlockedMeanwhile">
-        <source>This issue has changed since the send page was opened. Nothing was sent by hand. Open the send page again.</source>
+        <source>This issue has changed since the send page was opened. This click sent nothing. Open the send page again.</source>
       </trans-unit>
       <trans-unit id="MSC.nlStoppedBeforeTest">
         <source>The scheduled send to the subscribers had stopped before this test send.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendPartlyOld">
-        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Safe ways: a copy of this issue for the missing people, or a manual send on this page with "Offset".</source>
+        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Caution: "Send" with offset 0 mails it to everybody again, and so does a copy in the same channel. To reach only the missing people, create a separate channel with just their addresses and copy the issue there.</source>
       </trans-unit>
       <trans-unit id="MSC.nlTestOverNotApproved">
         <source>"Test send only" is off and the send date has passed, so the approval has been removed: nothing goes out. To send to %s subscriber(s), set the date and approve again.</source>

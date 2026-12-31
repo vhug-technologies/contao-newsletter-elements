@@ -23,7 +23,7 @@ class DbalSendStorage implements SendStorageInterface
     public const STARTED = "((n.sent=1 OR EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id))
         AND (n.sendState IN ('sending', 'failed') OR (n.sendState='dryrun' AND n.sendError='".self::STOPPED_BEFORE_TEST."')))";
 
-    private const DUE = "n.sendApproved=1 AND n.sendAt!='' AND CAST(n.sendAt AS UNSIGNED)<=:now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
+    private const DUE = "n.sendApproved=1 AND CAST(CONCAT('0', n.sendAt) AS UNSIGNED) BETWEEN 1 AND :now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
 
     private const NOT_LOGGED = 'r.pid=:channel AND r.active=1 AND NOT EXISTS (SELECT 1 FROM tl_newsletter_send_log l WHERE l.pid=:id AND l.recipient=r.email)';
 
@@ -43,7 +43,7 @@ class DbalSendStorage implements SendStorageInterface
             // One statement each, so that parallel runs report an issue only once
             $due = $this->connection->executeStatement(
                 "UPDATE tl_newsletter SET sendState='idle', sendApproved=0
-                    WHERE id=? AND sendState='' AND sendApproved=1 AND sendAt!='' AND CAST(CONCAT('0', sendAt) AS UNSIGNED)<=?",
+                    WHERE id=? AND sendState='' AND sendApproved=1 AND CAST(CONCAT('0', sendAt) AS UNSIGNED) BETWEEN 1 AND ?",
                 [$row['id'], $now],
             );
 

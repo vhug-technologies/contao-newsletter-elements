@@ -553,6 +553,90 @@ class SendStateTest extends TestCase
         $this->assertSame([], $this->mails);
     }
 
+    public function testAFailedTestIsPlannedAgainWithTheDate(): void
+    {
+        $later = (string) (time() + 3600);
+
+        foreach (['the date is in the future' => [$later, []], 'a new date in the same save' => ['1', ['sendAt' => $later]]] as $case => [$date, $fields]) {
+            $this->reset(['sendState' => 'failed', 'sendTestOnly' => 1, 'sendTotal' => 2, 'sendError' => 'x', 'sendAt' => $date], 0);
+            $this->messages = [];
+
+            $this->untickTest($fields);
+
+            $this->assertState('idle', 0, 0);
+            $this->assertSame([1, ''], [(int) $this->row()['sendApproved'], $this->row()['sendError']], $case);
+            $this->assertSame(['MSC.nlNowForSubscribers'], $this->messages, $case);
+            $this->db->update('tl_newsletter', ['sendAt' => '1'], ['id' => 1]);
+            $this->mails = [];
+            $this->cron();
+            $this->assertCount(7, $this->mails, $case);
+        }
+    }
+
+    public function testUntickingTestAndApprovalTogetherEndsAFailedTest(): void
+    {
+        foreach (['failed', 'dryrun', 'sending'] as $state) {
+            $this->reset(['sendState' => $state, 'sendTestOnly' => 1], 0);
+
+            $this->untickTest(['sendApproved' => 0]);
+
+            $this->assertState('idle', 0, 0);
+        }
+    }
+
+    public function testUntickingTheTestNeverPlansAStoppedSendAgain(): void
+    {
+        foreach ([[1, 0], [0, 3], [1, 3]] as [$sent, $logged]) {
+            foreach ([[], ['sendApproved' => 0]] as $fields) {
+                $this->reset(['sendState' => 'failed', 'sendTestOnly' => 1, 'sent' => $sent], $logged);
+
+                $this->untickTest($fields);
+
+                $this->assertSame('failed', $this->row()['sendState']);
+            }
+        }
+    }
+
+    public function testADateOfZeroIsNoDate(): void
+    {
+        $this->issue(['sendAt' => '0']);
+
+        $this->cron();
+        $this->save();
+
+        $this->assertSame([], $this->mails);
+        $this->assertSame(['idle', 1], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
+        $this->assertSame(['MSC.nlNoDate'], $this->messages);
+    }
+
+    public function testKeepsTheMessageForTheListAfterSaveAndClose(): void
+    {
+        $this->issue(['sendAt' => '']);
+        $this->session = new Session(new MockArraySessionStorage());
+
+        $request = new Request(request: ['saveNclose' => ''], server: ['REQUEST_METHOD' => 'POST']);
+        $request->setSession($this->session);
+        $this->requestStack->push($request);
+        $this->listener()->onSubmit($this->dc());
+        $this->requestStack->pop();
+
+        // Contao resets its messages here
+        $this->messages = [];
+        $this->openSendList();
+        $this->openSendList();
+
+        $this->assertSame(['MSC.nlNoDate'], $this->messages);
+    }
+
+    private function openSendList(): void
+    {
+        $request = new Request(['table' => 'tl_newsletter', 'id' => 1]);
+        $request->setSession($this->session);
+        $this->requestStack->push($request);
+        $this->listener()->onLoad();
+        $this->requestStack->pop();
+    }
+
     private function assertClickRefused(): void
     {
         $this->messages = [];
@@ -566,11 +650,11 @@ class SendStateTest extends TestCase
         $this->assertSame(['MSC.nlSendBlockedMeanwhile'], $this->messages);
     }
 
-    private function untickTest(): void
+    private function untickTest(array $fields = []): void
     {
         $listener = $this->listener();
         $listener->onSaveTestOnly('', $this->dc());
-        $this->db->update('tl_newsletter', ['sendTestOnly' => 0], ['id' => 1]);
+        $this->db->update('tl_newsletter', ['sendTestOnly' => 0, ...$fields], ['id' => 1]);
         $listener->onSubmit($this->dc());
     }
 

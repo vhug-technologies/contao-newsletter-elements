@@ -31,8 +31,11 @@ class NewsletterDcaListener
     /** What the send page showed, to refuse a click on an outdated one */
     private const PAGE = 'nl_send_page';
 
-    /** @var array<int, bool> Issues which were approved test sends before saving */
-    private array $approvedTests = [];
+    /** Messages of "save and close", for which Contao drops all messages */
+    private const SAVED = 'nl_saved_messages';
+
+    /** @var array<int, bool> Issues whose "test send only" is being unticked: were they approved? */
+    private array $endedTests = [];
 
     public function __construct(
         private readonly Connection $connection,
@@ -51,6 +54,13 @@ class NewsletterDcaListener
         $this->decorateLabel();
 
         $request = $this->requestStack->getCurrentRequest();
+
+        if ($request?->isMethod('GET') && $request->hasSession()) {
+            foreach ($request->getSession()->remove(self::SAVED) ?? [] as $message) {
+                $this->framework->getAdapter(Message::class)->addInfo($message);
+            }
+        }
+
         $id = (int) ($request?->query->get('id') ?? 0);
         $key = $request?->query->get('key');
         $edit = 'edit' === $request?->query->get('act');
@@ -189,7 +199,11 @@ class NewsletterDcaListener
     #[AsCallback(table: 'tl_newsletter', target: 'fields.sendTestOnly.save')]
     public function onSaveTestOnly(mixed $value, DataContainer $dc): mixed
     {
-        $this->approvedTests[(int) $dc->id] = !$value && $this->connection->fetchOne('SELECT 1 FROM tl_newsletter WHERE id=? AND sendTestOnly=1 AND sendApproved=1', [$dc->id]);
+        $approved = $value ? false : $this->connection->fetchOne('SELECT sendApproved FROM tl_newsletter WHERE id=? AND sendTestOnly=1', [$dc->id]);
+
+        if (false !== $approved) {
+            $this->endedTests[(int) $dc->id] = (bool) $approved;
+        }
 
         return $value;
     }
@@ -208,34 +222,41 @@ class NewsletterDcaListener
             return;
         }
 
-        $messages = $this->framework->getAdapter(Message::class);
         $started = $this->status->scheduledSendStarted($row);
         $state = $row['sendState'];
+        $wasApproved = $this->endedTests[(int) $row['id']] ?? null;
 
-        // An approved test becomes a send to the subscribers. Never without a word
-        if (($this->approvedTests[(int) $row['id']] ?? false) && $row['sendApproved'] && !$row['sent'] && !$started && 'sent' !== $state) {
-            $subscribers = $this->status->countRemaining($row);
+        // A test which reached no subscriber is over with the box, whether it was done
+        // or had failed: the issue is planned like any other
+        if (null !== $wasApproved && !$started && 'sent' !== $state) {
+            $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendError' => '', 'sendLock' => 0, 'sendDone' => 0, 'sendTotal' => 0], ['id' => $row['id']]);
+            $state = 'idle';
 
-            if ($row['sendAt'] && (int) $row['sendAt'] <= time()) {
-                $this->connection->update('tl_newsletter', ['sendApproved' => 0, 'sendState' => 'idle', 'sendError' => '', 'sendLock' => 0, 'sendDone' => 0, 'sendTotal' => 0], ['id' => $row['id']]);
-                $messages->addInfo(\sprintf($this->trans('nlTestOverNotApproved'), $subscribers));
+            // An approved test becomes a send to the subscribers. Never without a word
+            if ($wasApproved && $row['sendApproved'] && !$row['sent']) {
+                $subscribers = $this->status->countRemaining($row);
 
-                return;
-            }
+                if ($row['sendAt'] && (int) $row['sendAt'] <= time()) {
+                    $this->connection->update('tl_newsletter', ['sendApproved' => 0], ['id' => $row['id']]);
+                    $this->note(\sprintf($this->trans('nlTestOverNotApproved'), $subscribers));
 
-            if ($row['sendAt']) {
-                $messages->addInfo(\sprintf($this->trans('nlNowForSubscribers'), $subscribers, $this->date($row['sendAt'])));
+                    return;
+                }
+
+                if ($row['sendAt']) {
+                    $this->note(\sprintf($this->trans('nlNowForSubscribers'), $subscribers, $this->date($row['sendAt'])));
+                }
             }
         }
 
         if ($row['sendApproved'] && !$row['sendAt'] && !$row['sent'] && \in_array($state, ['idle', 'dryrun'], true)) {
-            $messages->addInfo($this->trans('nlNoDate'));
+            $this->note($this->trans('nlNoDate'));
         }
 
         // An approval would promise a send which never happens
         if ($row['sendApproved'] && $row['sent'] && ('idle' === $state || ('dryrun' === $state && !$started))) {
             $this->connection->update('tl_newsletter', ['sendApproved' => 0], ['id' => $row['id']]);
-            $messages->addInfo($this->trans('nlMarkedSent'));
+            $this->note($this->trans('nlMarkedSent'));
         }
 
         if ($started && ('dryrun' === $state || ('sending' === $state && !$row['sendApproved']))) {
@@ -386,6 +407,21 @@ class NewsletterDcaListener
         };
     }
 
+    /**
+     * A message about what saving did. After "save and close" Contao resets the
+     * messages, so it is kept for the list which follows.
+     */
+    private function note(string $message): void
+    {
+        $this->framework->getAdapter(Message::class)->addInfo($message);
+        $request = $this->requestStack->getCurrentRequest();
+
+        if ($request?->request->has('saveNclose') && $request->hasSession()) {
+            $session = $request->getSession();
+            $session->set(self::SAVED, [...$session->get(self::SAVED, []), $message]);
+        }
+    }
+
     private function date(mixed $time): string
     {
         return $time ? Date::parse(Config::get('datimFormat'), (int) $time) : '-';
@@ -424,7 +460,7 @@ class NewsletterDcaListener
             'sending' => \sprintf($this->trans('nlStateSending'), $row['sendDone'], $row['sendTotal']),
             'failed' => \sprintf($this->trans('nlStateFailed'), $row['sendDone'], $row['sendTotal']),
             'sent' => \sprintf($this->trans('nlStateSent'), $this->date($row['date'])),
-            default => \sprintf($this->trans('nlStatePlanned'), $this->date($row['sendAt'])),
+            default => \sprintf($this->trans('nlStatePlanned'), $this->date($row['sendAt']), $this->status->countSubscribers((int) $row['pid'])),
         };
     }
 

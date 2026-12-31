@@ -18,6 +18,9 @@ use VHUG\NewsletterElementsBundle\ScheduledSend\SendStorageInterface;
  */
 class SendStatus
 {
+    /** @var array<int, int> */
+    private array $subscribers = [];
+
     public function __construct(
         private readonly Connection $connection,
         private readonly SendStorageInterface $storage,
@@ -57,6 +60,15 @@ class SendStatus
     public function countRemaining(array $row): int
     {
         return $this->storage->countRemaining($this->issue($row));
+    }
+
+    /**
+     * The active subscribers of a channel. Counted once per request, the list shows
+     * the number on every planned issue.
+     */
+    public function countSubscribers(int $channel): int
+    {
+        return $this->subscribers[$channel] ??= (int) $this->connection->fetchOne('SELECT COUNT(DISTINCT email) FROM tl_newsletter_recipients WHERE pid=? AND active=1', [$channel]);
     }
 
     /**

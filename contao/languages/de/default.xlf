@@ -36,7 +36,7 @@
         <source>No command line cron job has run recently. The send then relies on the web cron: small batches, only while the website is visited.</source><target>Es lief zuletzt kein Cronjob auf der Kommandozeile. Der Versand läuft dann über den Web-Cron: in kleinen Paketen und nur, solange die Website besucht wird.</target>
       </trans-unit>
       <trans-unit id="MSC.nlStatePlanned">
-        <source>scheduled for %s</source><target>geplant für %s</target>
+        <source>scheduled for %s, %s subscriber(s)</source><target>geplant für %s, %s Abonnenten</target>
       </trans-unit>
       <trans-unit id="MSC.nlStateTestPlanned">
         <source>test send scheduled for %s, %s test recipient(s)</source><target>Testversand geplant für %s, %s Testempfänger</target>
@@ -111,13 +111,13 @@
         <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source><target>Diese Ausgabe ist als versendet markiert, Abonnenten haben sie also möglicherweise schon. Der zeitgesteuerte Versand verschickt sie nicht noch einmal: Die Freigabe wurde entfernt.</target>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlockedMeanwhile">
-        <source>This issue has changed since the send page was opened. Nothing was sent by hand. Open the send page again.</source><target>Diese Ausgabe hat sich geändert, seit die Versandseite geöffnet wurde. Von Hand wurde nichts versendet. Öffne die Versandseite erneut.</target>
+        <source>This issue has changed since the send page was opened. This click sent nothing. Open the send page again.</source><target>Diese Ausgabe hat sich geändert, seit die Versandseite geöffnet wurde. Dieser Klick hat nichts versendet. Öffne die Versandseite erneut.</target>
       </trans-unit>
       <trans-unit id="MSC.nlStoppedBeforeTest">
         <source>The scheduled send to the subscribers had stopped before this test send.</source><target>Der zeitgesteuerte Versand an die Abonnenten war vor diesem Testversand abgebrochen.</target>
       </trans-unit>
       <trans-unit id="MSC.nlSendPartlyOld">
-        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Safe ways: a copy of this issue for the missing people, or a manual send on this page with "Offset".</source><target>Laut Versandprotokoll haben %s Abonnent(en) diese Ausgabe schon aus dem zeitgesteuerten Versand. Ob weitere sie von Hand bekommen haben, ist hier nicht erkennbar. Sichere Wege: eine Kopie dieser Ausgabe für die Fehlenden oder ein manueller Versand auf dieser Seite mit "Versatz".</target>
+        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Caution: "Send" with offset 0 mails it to everybody again, and so does a copy in the same channel. To reach only the missing people, create a separate channel with just their addresses and copy the issue there.</source><target>Laut Versandprotokoll haben %s Abonnent(en) diese Ausgabe schon aus dem zeitgesteuerten Versand. Ob weitere sie von Hand bekommen haben, ist hier nicht erkennbar. Achtung: "Versenden" mit Versatz 0 schickt sie noch einmal an alle, eine Kopie im selben Verteiler ebenso. Sollen nur die Fehlenden sie bekommen, lege einen eigenen Verteiler nur mit deren Adressen an und kopiere die Ausgabe dorthin.</target>
       </trans-unit>
       <trans-unit id="MSC.nlTestOverNotApproved">
         <source>"Test send only" is off and the send date has passed, so the approval has been removed: nothing goes out. To send to %s subscriber(s), set the date and approve again.</source><target>"Nur Testversand" ist aus und der Versandzeitpunkt ist vorbei, deshalb wurde die Freigabe entfernt: Nichts wird versendet. Für den Versand an %s Abonnent(en) setze den Zeitpunkt und gib erneut frei.</target>

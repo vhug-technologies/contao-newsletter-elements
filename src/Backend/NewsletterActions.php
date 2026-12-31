@@ -102,7 +102,7 @@ class NewsletterActions
         // The cron only takes an issue whose date has passed
         $now = time();
         $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendAt=IF(sendAt='' OR CAST(CONCAT('0', sendAt) AS UNSIGNED)>?, ?, sendAt),
+            "UPDATE tl_newsletter SET sendAt=IF(CAST(CONCAT('0', sendAt) AS UNSIGNED) BETWEEN 1 AND ?, sendAt, ?),
                 sendState='sending', sendApproved=1, sendLock=0, sendError='', sendDone=?, sendTotal=? WHERE id=? AND sendState='failed'",
             [$now, (string) $now, $counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
         );
