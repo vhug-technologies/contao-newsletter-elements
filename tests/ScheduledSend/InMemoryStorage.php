@@ -21,6 +21,9 @@ class InMemoryStorage implements SendStorageInterface
 
     public bool $sent = false;
 
+    /** @var array{int, int}|null Stored done and total */
+    public array|null $counts = null;
+
     /** @var array<string, array<string, mixed>> */
     public array $recipients = [];
 
@@ -77,6 +80,24 @@ class InMemoryStorage implements SendStorageInterface
         return \count($this->log);
     }
 
+    public function repairEmptyStates(int $now): array
+    {
+        return [];
+    }
+
+    public function scheduledSendStarted(int $id): bool
+    {
+        return ($this->sent || $this->log) && \in_array($this->state, ['sending', 'failed'], true);
+    }
+
+    public function remainingAddresses(Issue $issue): array
+    {
+        $addresses = array_keys(array_diff_key($this->recipients, $this->log));
+        sort($addresses);
+
+        return $addresses;
+    }
+
     public function claim(int $id, string $email, int $now): bool
     {
         if (isset($this->log[$email])) {
@@ -95,7 +116,13 @@ class InMemoryStorage implements SendStorageInterface
 
     public function progress(int $id, int $done, int $total, int $now): bool
     {
-        return 'sending' === $this->state && $this->approved;
+        if ('sending' !== $this->state || !$this->approved) {
+            return false;
+        }
+
+        $this->counts = [$done, $total];
+
+        return true;
     }
 
     public function markStarted(int $id, int $now): void
@@ -116,12 +143,16 @@ class InMemoryStorage implements SendStorageInterface
 
     public function markDryRun(int $id): void
     {
-        [$this->state, $this->lock] = ['dryrun', 0];
+        if ('sending' === $this->state) {
+            [$this->state, $this->lock] = ['dryrun', 0];
+        }
     }
 
     public function markFailed(int $id, string $error): void
     {
-        [$this->state, $this->lock, $this->error] = ['failed', 0, $error];
+        if ('idle' !== $this->state || !$this->issue->testOnly) {
+            [$this->state, $this->lock, $this->error] = ['failed', 0, $error];
+        }
     }
 
     public function purgeLog(int $before): void

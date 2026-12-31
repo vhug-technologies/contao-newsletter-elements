@@ -11,7 +11,6 @@ use Contao\FilesModel;
 use Contao\Newsletter;
 use Contao\StringUtil;
 use Contao\System;
-use Symfony\Component\Mailer\MailerInterface;
 
 /**
  * Makes the protected send methods of core usable outside of the back end, so the
@@ -30,9 +29,9 @@ class CoreNewsletterSender extends Newsletter
 
     private string $html = '';
 
-    private MailerInterface|null $mailer = null;
+    private SynchronousMailer|null $mailer = null;
 
-    public function prepare(int $id, MailerInterface|null $mailer = null): void
+    public function prepare(int $id, SynchronousMailer|null $mailer = null): void
     {
         $this->mailer = $mailer;
         $this->attachments = [];
@@ -80,6 +79,8 @@ class CoreNewsletterSender extends Newsletter
 
     /**
      * @param array<string, mixed> $recipient
+     *
+     * @throws MailerBypassedException if Contao did not hand the mail to the direct mailer
      */
     public function sendOne(array $recipient): bool
     {
@@ -90,6 +91,8 @@ class CoreNewsletterSender extends Newsletter
         // e-mail object is built (Contao\Email), Contao 6.1 when it is sent
         $container = System::getContainer();
 
+        $this->mailer?->pullUsed();
+
         if (null !== $this->mailer) {
             System::setContainer(new MailerContainer($container, $this->mailer));
         }
@@ -97,12 +100,19 @@ class CoreNewsletterSender extends Newsletter
         try {
             // No types here: the class of the e-mail object differs between Contao versions
             $email = $this->generateEmailObject($this->newsletter, $this->attachments);
-            $this->sendNewsletter($email, $this->newsletter, $recipient, $this->text, $this->html);
+            // False if a SendNewsletterEvent listener skips the recipient
+            $handled = $this->sendNewsletter($email, $this->newsletter, $recipient, $this->text, $this->html);
         } finally {
             System::setContainer($container);
         }
 
         // Core catches transport errors and only remembers the address
-        return !$session->get('rejected_recipients', []);
+        $rejected = $session->get('rejected_recipients', []);
+
+        if ($handled && !$rejected && null !== $this->mailer && !$this->mailer->pullUsed()) {
+            throw new MailerBypassedException((string) $recipient['email']);
+        }
+
+        return !$rejected;
     }
 }

@@ -10,12 +10,51 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 class DbalSendStorage implements SendStorageInterface
 {
-    private const DUE = "n.sendApproved=1 AND n.sendAt!='' AND CAST(n.sendAt AS UNSIGNED)<=:now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
+    /** Stored with "dryrun" if the test followed a scheduled send which had stopped */
+    public const STOPPED_BEFORE_TEST = 'A scheduled send stopped before this test send';
+
+    /**
+     * SQL for scheduledSendStarted(), for statements which must decide and change in one
+     * step. A send by hand is refused while an issue is "sending" or "failed".
+     *
+     * In any other state the log is no proof that it may be continued: 0.9.8 allowed to
+     * send such an issue by hand, and with "Offset" that leaves no trace at all.
+     */
+    public const STARTED = "((n.sent=1 OR EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id))
+        AND (n.sendState IN ('sending', 'failed') OR (n.sendState='dryrun' AND n.sendError='".self::STOPPED_BEFORE_TEST."')))";
+
+    private const DUE = "n.sendApproved=1 AND CAST(CONCAT('0', n.sendAt) AS UNSIGNED) BETWEEN 1 AND :now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
 
     private const NOT_LOGGED = 'r.pid=:channel AND r.active=1 AND NOT EXISTS (SELECT 1 FROM tl_newsletter_send_log l WHERE l.pid=:id AND l.recipient=r.email)';
 
     public function __construct(private readonly Connection $connection)
     {
+    }
+
+    public function repairEmptyStates(int $now): array
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            "SELECT n.id, n.subject, n.pid, c.title AS channelTitle FROM tl_newsletter n
+                LEFT JOIN tl_newsletter_channel c ON c.id=n.pid WHERE n.sendState='' ORDER BY n.id",
+        );
+        $removed = [];
+
+        foreach ($rows as $row) {
+            // One statement each, so that parallel runs report an issue only once
+            $due = $this->connection->executeStatement(
+                "UPDATE tl_newsletter SET sendState='idle', sendApproved=0
+                    WHERE id=? AND sendState='' AND sendApproved=1 AND CAST(CONCAT('0', sendAt) AS UNSIGNED) BETWEEN 1 AND ?",
+                [$row['id'], $now],
+            );
+
+            if ($due) {
+                $removed[] = new Issue((int) $row['id'], (string) $row['subject'], (int) $row['pid'], (string) $row['channelTitle']);
+            } else {
+                $this->connection->executeStatement("UPDATE tl_newsletter SET sendState='idle' WHERE id=? AND sendState=''", [$row['id']]);
+            }
+        }
+
+        return $removed;
     }
 
     public function findDueIssue(int $now): Issue|null
@@ -38,14 +77,25 @@ class DbalSendStorage implements SendStorageInterface
             (int) $row['pid'],
             (string) $row['channelTitle'],
             (bool) $row['sendTestOnly'],
-            array_values(array_filter(array_map('trim', StringUtil::trimsplit(',', (string) $row['nl_testRecipients'])))),
+            self::parseRecipients((string) $row['nl_testRecipients']),
         );
+    }
+
+    /**
+     * The test recipients of a channel, separated by commas.
+     *
+     * @return list<string>
+     */
+    public static function parseRecipients(string $list): array
+    {
+        return array_values(array_filter(array_map('trim', StringUtil::trimsplit(',', $list))));
     }
 
     public function acquireLock(int $id, int $now): bool
     {
         return 1 === (int) $this->connection->executeStatement(
-            "UPDATE tl_newsletter n SET n.sendState='sending', n.sendLock=:now, n.sendError=''
+            "UPDATE tl_newsletter n SET n.sendDone=IF(n.sendState='idle', 0, n.sendDone), n.sendTotal=IF(n.sendState='idle', 0, n.sendTotal),
+                    n.sendState='sending', n.sendLock=:now, n.sendError=''
                 WHERE n.id=:id AND ".self::DUE.' AND (n.sendLock=0 OR n.sendLock<:stale)',
             ['id' => $id, 'now' => $now, 'stale' => $now - self::LOCK_TIMEOUT],
         );
@@ -78,6 +128,19 @@ class DbalSendStorage implements SendStorageInterface
     public function countDone(int $id): int
     {
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_newsletter_send_log WHERE pid=?', [$id]);
+    }
+
+    public function scheduledSendStarted(int $id): bool
+    {
+        return (bool) $this->connection->fetchOne('SELECT 1 FROM tl_newsletter n WHERE n.id=? AND '.self::STARTED, [$id]);
+    }
+
+    public function remainingAddresses(Issue $issue): array
+    {
+        return $this->connection->fetchFirstColumn(
+            'SELECT DISTINCT r.email FROM tl_newsletter_recipients r WHERE '.self::NOT_LOGGED.' ORDER BY r.email',
+            ['channel' => $issue->channelId, 'id' => $issue->id],
+        );
     }
 
     public function claim(int $id, string $email, int $now): bool
@@ -128,12 +191,22 @@ class DbalSendStorage implements SendStorageInterface
 
     public function markDryRun(int $id): void
     {
-        $this->connection->update('tl_newsletter', ['sendState' => 'dryrun', 'sendLock' => 0], ['id' => $id]);
+        // Not if the test has been cancelled meanwhile. The error is set first, as the
+        // condition reads the state
+        $this->connection->executeStatement(
+            "UPDATE tl_newsletter n SET n.sendError=IF(".self::STARTED.", ?, ''), n.sendState='dryrun', n.sendLock=0
+                WHERE n.id=? AND n.sendState='sending'",
+            [self::STOPPED_BEFORE_TEST, $id],
+        );
     }
 
     public function markFailed(int $id, string $error): void
     {
-        $this->connection->update('tl_newsletter', ['sendState' => 'failed', 'sendLock' => 0, 'sendError' => mb_substr($error, 0, 255)], ['id' => $id]);
+        // A test which has been cancelled meanwhile stays cancelled
+        $this->connection->executeStatement(
+            "UPDATE tl_newsletter SET sendState='failed', sendLock=0, sendError=? WHERE id=? AND NOT (sendState='idle' AND sendTestOnly=1)",
+            [mb_substr($error, 0, 255), $id],
+        );
     }
 
     public function purgeLog(int $before): void

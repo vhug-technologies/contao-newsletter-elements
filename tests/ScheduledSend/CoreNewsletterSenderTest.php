@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace VHUG\NewsletterElementsBundle\Tests\ScheduledSend;
 
 use Contao\Database\Result;
+use Contao\NewsletterBundle\Event\SendNewsletterEvent;
 use Contao\System;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -16,9 +17,9 @@ use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Mailer;
-use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mailer\Transport\Transports;
 use VHUG\NewsletterElementsBundle\ScheduledSend\CoreNewsletterSender;
+use VHUG\NewsletterElementsBundle\ScheduledSend\MailerBypassedException;
 use VHUG\NewsletterElementsBundle\ScheduledSend\SynchronousMailer;
 
 /**
@@ -141,16 +142,54 @@ class CoreNewsletterSenderTest extends TestCase
         $this->assertFalse($mailer->pullTransportError());
     }
 
+    public function testRestoresTheContainerAfterAnError(): void
+    {
+        $this->container->get('event_dispatcher')->addListener(SendNewsletterEvent::class, function (): void {
+            // Proves that the container is replaced at this moment
+            $this->assertNotSame($this->container, System::getContainer());
+
+            throw new \LogicException('A listener failed');
+        });
+
+        try {
+            $this->send();
+            $this->fail('The exception must be passed on');
+        } catch (\LogicException) {
+        }
+
+        $this->assertSame($this->container, System::getContainer());
+    }
+
+    public function testStopsIfCoreDidNotUseTheDirectMailer(): void
+    {
+        $this->expectException(MailerBypassedException::class);
+        $this->expectExceptionMessage('reader@example.com');
+
+        $this->send(class: BypassingSender::class);
+    }
+
+    public function testARecipientSkippedByAListenerIsNoError(): void
+    {
+        $this->container->get('event_dispatcher')->addListener(
+            SendNewsletterEvent::class,
+            static fn (SendNewsletterEvent $event) => $event->setSkipSending(true),
+        );
+
+        $this->assertTrue($this->send());
+        $this->assertCount(0, $this->main->sent);
+        $this->assertCount(0, $this->queue->sent);
+    }
+
     private function directMailer(): SynchronousMailer
     {
         return new SynchronousMailer(new Mailer(new Transports(['main' => $this->main, 'second' => $this->second])));
     }
 
-    private function send(array $newsletter = [], MailerInterface|null $mailer = null): bool
+    private function send(array $newsletter = [], SynchronousMailer|null $mailer = null, string $class = CoreNewsletterSender::class): bool
     {
         // Without the constructors, which need a database. prepare() needs one, too
-        $class = new \ReflectionClass(CoreNewsletterSender::class);
-        $sender = $class->newInstanceWithoutConstructor();
+        $sender = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        $properties = new \ReflectionClass(CoreNewsletterSender::class);
 
         $row = [
             'id' => 1, 'pid' => 1, 'subject' => 'Subject', 'sender' => 'news@example.com', 'senderName' => 'News',
@@ -167,7 +206,7 @@ class CoreNewsletterSenderTest extends TestCase
         ];
 
         foreach ($values as $name => $value) {
-            $class->getProperty($name)->setValue($sender, $value);
+            $properties->getProperty($name)->setValue($sender, $value);
         }
 
         return $sender->sendOne(['email' => 'reader@example.com', 'recipient' => 7]);

@@ -10,6 +10,7 @@ use Symfony\Component\Clock\MockClock;
 use VHUG\NewsletterElementsBundle\ScheduledSend\AlertInterface;
 use VHUG\NewsletterElementsBundle\ScheduledSend\DispatcherInterface;
 use VHUG\NewsletterElementsBundle\ScheduledSend\Issue;
+use VHUG\NewsletterElementsBundle\ScheduledSend\MailerBypassedException;
 use VHUG\NewsletterElementsBundle\ScheduledSend\RunResult;
 use VHUG\NewsletterElementsBundle\ScheduledSend\ScheduledSendRunner;
 
@@ -214,6 +215,48 @@ class ScheduledSendRunnerTest extends TestCase
 
         $this->assertSame(RunResult::FAILED, $this->run_($storage)->status);
         $this->assertSame([[1, 2]], $this->counts);
+        $this->assertSame([1, 2], $storage->counts, 'Stored for the back end and the API');
+    }
+
+    public function testABypassedMailerStopsTheSendAndTheRecipientIsNotSent(): void
+    {
+        $storage = new InMemoryStorage(['a@x.test', 'b@x.test', 'c@x.test']);
+        $this->beforeSend = function (): void {
+            if ($this->mails) {
+                throw new MailerBypassedException('b@x.test');
+            }
+        };
+
+        $this->assertSame(RunResult::FAILED, $this->run_($storage)->status);
+        $this->assertSame(['a@x.test'], array_keys($storage->log));
+        $this->assertTrue(MailerBypassedException::matches($this->alerts[0]));
+        $this->assertSame('failed', $storage->state);
+    }
+
+    public function testATestKeepsTheNumbersOfAPartlySentIssue(): void
+    {
+        foreach ([DispatcherInterface::SENT, DispatcherInterface::ERROR] as $result) {
+            $storage = new InMemoryStorage(['a@x.test', 'b@x.test', 'c@x.test'], true, ['t@x.test']);
+            $storage->log = ['a@x.test' => self::NOW];
+            $this->results = ['t@x.test' => $result];
+
+            $this->run_($storage);
+
+            $this->assertSame([1, 3], $storage->counts);
+        }
+    }
+
+    public function testACancelledTestSendStaysCancelled(): void
+    {
+        $storage = new InMemoryStorage(['a@x.test'], true, ['t@x.test']);
+        $this->results = ['t@x.test' => DispatcherInterface::ERROR];
+        $this->beforeSend = static function () use ($storage): void {
+            [$storage->state, $storage->approved] = ['idle', false];
+        };
+
+        $this->run_($storage);
+
+        $this->assertSame('idle', $storage->state);
     }
 
     private function run_(InMemoryStorage $storage, array $config = [], bool $web = false): RunResult

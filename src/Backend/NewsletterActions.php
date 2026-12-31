@@ -23,6 +23,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use VHUG\NewsletterElementsBundle\Rendering\MailImageFactory;
 use VHUG\NewsletterElementsBundle\Rendering\MailLinter;
 use VHUG\NewsletterElementsBundle\Rendering\NewsletterRenderer;
+use VHUG\NewsletterElementsBundle\ScheduledSend\DbalSendStorage;
 
 /**
  * The "key" actions of the newsletter back end module.
@@ -41,6 +42,7 @@ class NewsletterActions
         private readonly MailLinter $linter,
         private readonly MailImageFactory $images,
         private readonly string $contaoCsrfTokenName,
+        private readonly SendStatus $status,
     ) {
     }
 
@@ -76,40 +78,75 @@ class NewsletterActions
     }
 
     /**
-     * Resume a failed send. Recipients in the send log are not mailed again.
+     * Resume a stopped send. Recipients in the send log are not mailed again.
      */
     public function continueSend(DataContainer $dc): void
     {
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
 
+        if ('failed' !== $newsletter['sendState']) {
+            $this->info('nlNothingToDo', $newsletter);
+        }
+
+        // The mode or the recipients may have changed since the confirm dialog was built
+        if ($this->status->continueHash($newsletter) !== $this->requestStack->getCurrentRequest()->query->get('confirm')) {
+            $this->info('nlContinueChanged', $newsletter);
+        }
+
+        if ($newsletter['sendTestOnly'] && !$this->status->countTestRecipients($newsletter)) {
+            $this->info('nlNoTestRecipients', $newsletter);
+        }
+
+        $counts = $this->status->freshCounts($newsletter);
+        // The cron only takes an issue whose date has passed
+        $now = time();
         $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendState='sending', sendApproved=1, sendLock=0, sendError='' WHERE id=? AND sendState='failed'",
-            [$newsletter['id']],
+            "UPDATE tl_newsletter SET sendAt=IF(CAST(CONCAT('0', sendAt) AS UNSIGNED) BETWEEN 1 AND ?, sendAt, ?),
+                sendState='sending', sendApproved=1, sendLock=0, sendError='', sendDone=?, sendTotal=? WHERE id=? AND sendState='failed'",
+            [$now, (string) $now, $counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
         );
 
-        $this->framework->getAdapter(Message::class)->addInfo($this->trans($changed ? 'nlContinued' : 'nlNothingToDo'));
-        $this->back($newsletter);
+        $message = $newsletter['sendTestOnly'] ? 'nlContinuedTest' : 'nlContinued';
+        $this->info($changed ? $message : 'nlNothingToDo', $newsletter);
     }
 
     /**
-     * Removes the approval. A partly sent issue becomes "failed", so it can be continued.
+     * Removes the approval. An issue on which the send to the subscribers has started
+     * becomes or stays "failed", so it can be continued. Everything else goes back to
+     * "idle".
      */
     public function cancelSend(DataContainer $dc): void
     {
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
+        $test = (bool) $newsletter['sendTestOnly'];
 
-        $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
-                sendState=IF(sendState='sending', IF(sendDone>0, 'failed', 'idle'), sendState),
-                sendError=IF(sendState='failed' AND sendError='', ?, sendError)
-                WHERE id=? AND sendApproved=1",
-            [$this->trans('nlCancelledPartly'), $newsletter['id']],
-        );
+        // Only if no send has started. Decided by the statement itself, as a running
+        // send may reach the first subscriber at any moment
+        $unstarted = "WHERE n.id=? AND n.sendApproved=1 AND n.sendState!='sent' AND NOT ".DbalSendStorage::STARTED;
+        $changed = $test
+            ? $this->connection->executeStatement("UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0, n.sendDone=0, n.sendTotal=0, n.sendError='', n.sendState='idle' $unstarted", [$newsletter['id']])
+            : $this->connection->executeStatement(
+                "UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0,
+                    n.sendError=IF(n.sendState='failed' AND n.sendError='', ?, n.sendError),
+                    n.sendState=IF(n.sendState='sending', 'idle', n.sendState) $unstarted",
+                [$this->trans('nlCancelledPartly'), $newsletter['id']],
+            );
 
-        $this->framework->getAdapter(Message::class)->addInfo($this->trans($changed ? 'nlCancelled' : 'nlNothingToDo'));
-        $this->back($newsletter);
+        if (!$changed && $this->status->scheduledSendStarted($newsletter)) {
+            $counts = $this->status->freshCounts($newsletter);
+            $changed = $this->connection->executeStatement(
+                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0, sendDone=?, sendTotal=?,
+                    sendError=IF(sendError='', ?, sendError),
+                    sendState=IF(sendState IN ('sending', 'dryrun'), 'failed', sendState)
+                    WHERE id=? AND sendApproved=1 AND sendState IN ('sending', 'dryrun', 'failed')",
+                [$counts['sendDone'], $counts['sendTotal'], $this->trans('nlCancelledPartly'), $newsletter['id']],
+            );
+        }
+
+        $message = $test ? 'nlCancelledTest' : 'nlCancelled';
+        $this->info($changed ? $message : 'nlNothingToDo', $newsletter);
     }
 
     /**
@@ -153,6 +190,15 @@ class NewsletterActions
         if (!$this->tokenManager->isTokenValid(new CsrfToken($this->contaoCsrfTokenName, $token))) {
             throw new AccessDeniedException('Invalid request token');
         }
+    }
+
+    /**
+     * Show a message on the list of the channel.
+     */
+    private function info(string $key, array $newsletter): never
+    {
+        $this->framework->getAdapter(Message::class)->addInfo($this->trans($key));
+        $this->back($newsletter);
     }
 
     private function back(array $newsletter): never

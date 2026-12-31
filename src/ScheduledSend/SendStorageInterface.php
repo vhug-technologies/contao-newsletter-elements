@@ -10,6 +10,15 @@ interface SendStorageInterface
     public const LOCK_TIMEOUT = 600;
 
     /**
+     * Sets issues with an empty state to "idle", which copies got before 0.9.9. Where
+     * such an issue is approved and due, the approval is removed, so that nothing old
+     * goes out by surprise.
+     *
+     * @return list<Issue> The issues which lost their approval
+     */
+    public function repairEmptyStates(int $now): array;
+
+    /**
      * The oldest approved issue that is due and not locked.
      */
     public function findDueIssue(int $now): Issue|null;
@@ -34,6 +43,20 @@ interface SendStorageInterface
     public function countRemaining(Issue $issue): int;
 
     public function countDone(int $id): int;
+
+    /**
+     * Whether it is certain that the scheduled send has started on this issue and may be
+     * continued: "sent" or a log entry, in a state which only the scheduled send leads
+     * to. A send by hand is not logged, so the log alone does not tell who has the issue.
+     */
+    public function scheduledSendStarted(int $id): bool;
+
+    /**
+     * The addresses which countRemaining() counts, sorted.
+     *
+     * @return list<string>
+     */
+    public function remainingAddresses(Issue $issue): array;
 
     /**
      * Log the recipient before sending. False if the entry already exists.

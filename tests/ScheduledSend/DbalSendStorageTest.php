@@ -80,6 +80,30 @@ class DbalSendStorageTest extends TestCase
         $this->assertTrue($storage->acquireLock(1, self::NOW + 602));
     }
 
+    public function testANewStartDropsTheNumbersOfAnEarlierOne(): void
+    {
+        $storage = new DbalSendStorage($this->db);
+        $this->issue(1, ['sendDone' => 3, 'sendTotal' => 5]);
+        $this->issue(2, ['sendState' => 'sending', 'sendDone' => 3, 'sendTotal' => 5]);
+
+        $storage->acquireLock(1, self::NOW);
+        $storage->acquireLock(2, self::NOW);
+
+        $this->assertSame([0, 0], array_map('intval', $this->db->fetchNumeric('SELECT sendDone, sendTotal FROM tl_newsletter WHERE id=1')));
+        $this->assertSame([3, 5], array_map('intval', $this->db->fetchNumeric('SELECT sendDone, sendTotal FROM tl_newsletter WHERE id=2')));
+    }
+
+    public function testACancelledTestSendIsNotOverwritten(): void
+    {
+        $storage = new DbalSendStorage($this->db);
+        $this->issue(1, ['sendTestOnly' => 1]);
+
+        $storage->markFailed(1, 'Error');
+        $storage->markDryRun(1);
+
+        $this->assertSame('idle', $this->db->fetchOne('SELECT sendState FROM tl_newsletter WHERE id=1'));
+    }
+
     public function testKeepsTheSendLog(): void
     {
         $storage = new DbalSendStorage($this->db);

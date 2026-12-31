@@ -30,16 +30,16 @@
         <source>This issue is approved for a scheduled send. Sending it manually replaces the scheduled send.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlocked">
-        <source>The scheduled send of this issue is running or has failed. Use "Continue send" or "Cancel scheduled send".</source>
+        <source>The scheduled send of this issue has failed. Fix the cause first, then use "Continue send".</source>
       </trans-unit>
       <trans-unit id="MSC.nlNoCron">
         <source>No command line cron job has run recently. The send then relies on the web cron: small batches, only while the website is visited.</source>
       </trans-unit>
       <trans-unit id="MSC.nlStatePlanned">
-        <source>scheduled for %s</source>
+        <source>scheduled for %s, %s subscriber(s)</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateTestPlanned">
-        <source>test send scheduled for %s</source>
+        <source>test send scheduled for %s, %s test recipient(s)</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateSending">
         <source>sending, %s of %s</source>
@@ -51,7 +51,100 @@
         <source>sent %s</source>
       </trans-unit>
       <trans-unit id="MSC.nlStateDryRun">
-        <source>test send done</source>
+        <source>test send done, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStateTestSending">
+        <source>test send running, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStateTestFailed">
+        <source>test send failed, %s test recipient(s)</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueTest">
+        <source>Continue test send</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueTestTitle">
+        <source>Continue the failed test send of newsletter ID %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelTest">
+        <source>Cancel scheduled test send</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelTestTitle">
+        <source>Cancel the scheduled test send of newsletter ID %s</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmContinueTest">
+        <source>Continue the test send? Test mail to %s test recipient(s). It starts with the next cron run.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmContinue">
+        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only). It starts with the next cron run.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlConfirmQueued">
+        <source>Warning: a mail may still be in the mail queue. If you continue, that recipient can get it a second time.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinueChanged">
+        <source>Nothing was sent: the send mode or the recipients have changed since this page was loaded. Please click again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlContinuedTest">
+        <source>The test send continues with the next cron run.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlCancelledTest">
+        <source>The scheduled test send has been cancelled.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedTest">
+        <source>The scheduled test send of this issue has failed. Fix the cause first, then use "Continue test send", or untick "Approved for scheduled send" and click "Save".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedAfterTest">
+        <source>The scheduled send of this issue had stopped before the test send. Fix the cause first, then untick "Test send only", click "Save", then "Continue send".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedRunning">
+        <source>The scheduled send of this issue is running. "Cancel scheduled send" stops it.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedTestRunning">
+        <source>The scheduled test send of this issue is running. Wait until it has finished.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedTestPartly">
+        <source>The scheduled send of this issue has stopped, and "Test send only" is ticked. Fix the cause first, then untick "Test send only", click "Save", then "Continue send".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendMarkedSent">
+        <source>This issue is marked as sent: subscribers may already have it. Sending it here mails it to all of them again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlMarkedSent">
+        <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedMeanwhile">
+        <source>This issue has changed since the send page was opened. This click sent nothing. Open the send page again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlStoppedBeforeTest">
+        <source>The scheduled send to the subscribers had stopped before this test send.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendPartlyOld">
+        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Caution: "Send" with offset 0 mails it to everybody again, and so does a copy in the same channel. To reach only the missing people, create a separate channel with just their addresses and copy the issue there.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlTestOverNotApproved">
+        <source>"Test send only" is off and the send date has passed, so the approval has been removed: nothing goes out. To send to %s subscriber(s), set the date and approve again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNowForSubscribers">
+        <source>"Test send only" is off: the issue goes to %s subscriber(s) on %s.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoDate">
+        <source>No send date is set: nothing will be sent.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoTestRecipients">
+        <source>The channel has no test recipients. Enter them in the channel settings under "Test recipients".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorTestMails">
+        <source>%s test mail(s) were rejected by the mail server, see the system log.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorMails">
+        <source>%s mail(s) could not be sent, see the system log.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorNoRecipients">
+        <source>The channel has no active recipients.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorQueued">
+        <source>A mail did not go the direct way and may be in the mail queue.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendScheduledTest">
+        <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source>
       </trans-unit>
       <trans-unit id="MSC.nlContinued">
         <source>The send continues with the next cron run.</source>

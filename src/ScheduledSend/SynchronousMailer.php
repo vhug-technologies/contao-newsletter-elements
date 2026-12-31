@@ -19,6 +19,8 @@ class SynchronousMailer implements MailerInterface
 {
     private bool $transportError = false;
 
+    private bool $used = false;
+
     public function __construct(
         #[Autowire(service: 'vhug_newsletter_elements.mailer')]
         private readonly MailerInterface $mailer,
@@ -35,8 +37,20 @@ class SynchronousMailer implements MailerInterface
         return $error;
     }
 
+    /**
+     * Whether a mail has been handed to this mailer since the last call.
+     */
+    public function pullUsed(): bool
+    {
+        [$used, $this->used] = [$this->used, false];
+
+        return $used;
+    }
+
     public function send(RawMessage $message, Envelope|null $envelope = null): void
     {
+        $this->used = true;
+
         try {
             $this->mailer->send($message, $envelope);
         } catch (TransportExceptionInterface $exception) {

@@ -78,15 +78,20 @@ site (at 10 mails every five minutes at most 120 an hour). It is not run if
 `contao.cron.web_listener` is disabled.
 
 - **Test send only** mails the test recipients of the channel and leaves the issue unsent.
-  The approval stays set: after the test run, do not just untick "Test send only" and save, that
-  starts the real send at the next cron run (if "Send at" has passed). Untick the approval first.
+  If you untick it for an approved issue: with "Send at" in the future the approval stays and the
+  message names the subscribers and the date. If the date has passed, the approval is removed.
+  A test which failed is over in the same way. A stopped send to the subscribers stays "failed".
 - Nobody gets an issue twice: every address is logged before its mail goes out. If a process is killed,
   single mails may be missing, never doubled. The log is deleted 30 days after the issue was sent.
+- A send by hand is not logged. The scheduled send therefore never starts on an issue marked as sent,
+  and "Continue send" is only offered for a failed one. Sending by hand removes the approval. A send
+  page which was opened before the issue was sent does not send anything.
 - A lock prevents parallel runs. The lock of a killed run or request expires after 10 minutes, then the
   next run continues from the send log.
 - Addresses the server refuses (SMTP 550, 551, 553) are deactivated, as in the newsletter bundle.
 - If more than 5 % of a batch (at least two mails) fail, or nothing gets through, the send stops
   and an alert is mailed. It is not retried automatically: fix the cause, then use "Continue send".
+  It starts with the next cron run, also if "Send at" has been moved to the future since.
   The alert uses the same mail server, so also watch the log if that server is down.
 - Mails of the scheduled send are handed to the mail transport directly, not queued in the messenger.
 
@@ -204,7 +209,8 @@ composer test
 ```
 
 Set `TEST_DATABASE_URL=mysql://user:password@127.0.0.1:3306/empty_database` to include the
-database tests for selection and locking. The newsletter tables of that database are dropped.
+database tests for selection, locking and the back end buttons. The newsletter tables and `tl_content` of
+that database are dropped.
 
 ## License
 

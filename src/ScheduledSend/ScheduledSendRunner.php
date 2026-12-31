@@ -33,6 +33,8 @@ class ScheduledSendRunner
         $started = $this->seconds();
         $this->storage->purgeLog($now - 86400 * $this->sendConfig['log_retention_days']);
 
+        $this->repairEmptyStates($now);
+
         $issue = $this->storage->findDueIssue($now);
 
         if (null === $issue) {
@@ -47,6 +49,23 @@ class ScheduledSendRunner
             return $issue->testOnly ? $this->sendTest($issue) : $this->sendBatch($issue, $now, $web, $web ? $started + $this->webTimeBudget() : null);
         } catch (\Throwable $exception) {
             return $this->fail($issue, $exception->getMessage());
+        }
+    }
+
+    private function repairEmptyStates(int $now): void
+    {
+        if (!$removed = $this->storage->repairEmptyStates($now)) {
+            return;
+        }
+
+        foreach ($removed as $issue) {
+            $this->logger->error(\sprintf('Newsletter %d was approved and overdue with an empty send state: the approval has been removed', $issue->id));
+        }
+
+        try {
+            $this->alert->approvalRemoved($removed);
+        } catch (\Throwable $exception) {
+            $this->logger->critical('The alert mail about the removed approval could not be sent: '.$exception->getMessage());
         }
     }
 
@@ -71,6 +90,7 @@ class ScheduledSendRunner
             return $this->fail($issue, "$failed test mail(s) rejected by the transport, see the system log", $sent, $failed);
         }
 
+        $this->storeCounts($issue, $sent, $sent);
         $this->storage->markDryRun($issue->id);
 
         return new RunResult(RunResult::DRY_RUN, $issue->id, $sent);
@@ -194,7 +214,7 @@ class ScheduledSendRunner
         $done = $issue->testOnly ? $sent : $this->storage->countDone($issue->id);
         $total = $total ?: ($issue->testOnly ? \count($issue->testRecipients) : $done + $this->storage->countRemaining($issue));
 
-        $this->storage->progress($issue->id, $done, $total, time());
+        $this->storeCounts($issue, $done, $total);
         $this->storage->markFailed($issue->id, $error);
         $this->logger->error(\sprintf('Scheduled send of newsletter %d failed: %s', $issue->id, $error));
 
@@ -205,6 +225,19 @@ class ScheduledSendRunner
         }
 
         return new RunResult(RunResult::FAILED, $issue->id, $sent, $failed);
+    }
+
+    /**
+     * A test must not replace the numbers of a send to the subscribers.
+     */
+    private function storeCounts(Issue $issue, int $done, int $total): void
+    {
+        if ($issue->testOnly && $this->storage->scheduledSendStarted($issue->id)) {
+            $done = $this->storage->countDone($issue->id);
+            $total = $done + $this->storage->countRemaining($issue);
+        }
+
+        $this->storage->progress($issue->id, $done, $total, time());
     }
 
     /**
