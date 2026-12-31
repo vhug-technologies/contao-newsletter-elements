@@ -7,7 +7,6 @@ namespace VHUG\NewsletterElementsBundle\ScheduledSend;
 use Contao\CoreBundle\ContaoCoreBundle;
 use Contao\Database;
 use Contao\Database\Result;
-use Contao\Email;
 use Contao\FilesModel;
 use Contao\Newsletter;
 use Contao\StringUtil;
@@ -87,25 +86,23 @@ class CoreNewsletterSender extends Newsletter
         $session = System::getContainer()->get('request_stack')->getCurrentRequest()->getSession();
         $session->set('rejected_recipients', []);
 
-        $email = $this->generateEmailObject($this->newsletter, $this->attachments);
-        $this->sendNewsletter($email, $this->newsletter, $recipient, $this->text, $this->html);
+        // Core takes the mailer from System::getContainer(): Contao 5.7 and 6.0 when the
+        // e-mail object is built (Contao\Email), Contao 6.1 when it is sent
+        $container = System::getContainer();
+
+        if (null !== $this->mailer) {
+            System::setContainer(new MailerContainer($container, $this->mailer));
+        }
+
+        try {
+            // No types here: the class of the e-mail object differs between Contao versions
+            $email = $this->generateEmailObject($this->newsletter, $this->attachments);
+            $this->sendNewsletter($email, $this->newsletter, $recipient, $this->text, $this->html);
+        } finally {
+            System::setContainer($container);
+        }
 
         // Core catches transport errors and only remembers the address
         return !$session->get('rejected_recipients', []);
-    }
-
-    protected function generateEmailObject(Result $objNewsletter, $arrAttachments): Email
-    {
-        $email = parent::generateEmailObject($objNewsletter, $arrAttachments);
-
-        if (null !== $this->mailer) {
-            $mailer = $this->mailer;
-
-            \Closure::bind(function () use ($mailer): void {
-                $this->objMailer = $mailer;
-            }, $email, Email::class)();
-        }
-
-        return $email;
     }
 }
