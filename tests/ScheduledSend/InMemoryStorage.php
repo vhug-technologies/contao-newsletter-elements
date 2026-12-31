@@ -80,6 +80,19 @@ class InMemoryStorage implements SendStorageInterface
         return \count($this->log);
     }
 
+    public function reachedSubscribers(int $id): bool
+    {
+        return $this->sent || $this->log;
+    }
+
+    public function remainingAddresses(Issue $issue): array
+    {
+        $addresses = array_keys(array_diff_key($this->recipients, $this->log));
+        sort($addresses);
+
+        return $addresses;
+    }
+
     public function claim(int $id, string $email, int $now): bool
     {
         if (isset($this->log[$email])) {

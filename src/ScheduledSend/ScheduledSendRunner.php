@@ -71,7 +71,7 @@ class ScheduledSendRunner
             return $this->fail($issue, "$failed test mail(s) rejected by the transport, see the system log", $sent, $failed);
         }
 
-        $this->storage->progress($issue->id, $sent, $sent, time());
+        $this->storeCounts($issue, $sent, $sent);
         $this->storage->markDryRun($issue->id);
 
         return new RunResult(RunResult::DRY_RUN, $issue->id, $sent);
@@ -195,7 +195,7 @@ class ScheduledSendRunner
         $done = $issue->testOnly ? $sent : $this->storage->countDone($issue->id);
         $total = $total ?: ($issue->testOnly ? \count($issue->testRecipients) : $done + $this->storage->countRemaining($issue));
 
-        $this->storage->progress($issue->id, $done, $total, time());
+        $this->storeCounts($issue, $done, $total);
         $this->storage->markFailed($issue->id, $error);
         $this->logger->error(\sprintf('Scheduled send of newsletter %d failed: %s', $issue->id, $error));
 
@@ -206,6 +206,19 @@ class ScheduledSendRunner
         }
 
         return new RunResult(RunResult::FAILED, $issue->id, $sent, $failed);
+    }
+
+    /**
+     * A test must not replace the numbers of an issue which subscribers already got.
+     */
+    private function storeCounts(Issue $issue, int $done, int $total): void
+    {
+        if ($issue->testOnly && $this->storage->reachedSubscribers($issue->id)) {
+            $done = $this->storage->countDone($issue->id);
+            $total = $done + $this->storage->countRemaining($issue);
+        }
+
+        $this->storage->progress($issue->id, $done, $total, time());
     }
 
     /**

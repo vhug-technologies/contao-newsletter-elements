@@ -36,6 +36,19 @@ interface SendStorageInterface
     public function countDone(int $id): int;
 
     /**
+     * Whether subscribers may already have got the issue: the "sent" flag or an entry
+     * in the send log. The stored numbers say nothing about it.
+     */
+    public function reachedSubscribers(int $id): bool;
+
+    /**
+     * The addresses which countRemaining() counts, sorted.
+     *
+     * @return list<string>
+     */
+    public function remainingAddresses(Issue $issue): array;
+
+    /**
      * Log the recipient before sending. False if the entry already exists.
      */
     public function claim(int $id, string $email, int $now): bool;

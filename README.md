@@ -204,7 +204,8 @@ composer test
 ```
 
 Set `TEST_DATABASE_URL=mysql://user:password@127.0.0.1:3306/empty_database` to include the
-database tests for selection and locking. The newsletter tables of that database are dropped.
+database tests for selection, locking and the back end buttons. The newsletter tables and `tl_content` of
+that database are dropped.
 
 ## License
 

@@ -92,6 +92,9 @@
       <trans-unit id="MSC.nlSendBlockedTest">
         <source>The scheduled test send of this issue is running or has failed. Use "Continue test send" or "Cancel scheduled test send", or save the issue without the approval.</source>
       </trans-unit>
+      <trans-unit id="MSC.nlSendBlockedAfterTest">
+        <source>Subscribers already have this issue, and a test send followed. Save the issue, then use "Continue send".</source>
+      </trans-unit>
       <trans-unit id="MSC.nlSendScheduledTest">
         <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source>
       </trans-unit>

@@ -23,6 +23,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use VHUG\NewsletterElementsBundle\Rendering\MailImageFactory;
 use VHUG\NewsletterElementsBundle\Rendering\MailLinter;
 use VHUG\NewsletterElementsBundle\Rendering\NewsletterRenderer;
+use VHUG\NewsletterElementsBundle\ScheduledSend\DbalSendStorage;
 
 /**
  * The "key" actions of the newsletter back end module.
@@ -104,32 +105,42 @@ class NewsletterActions
     }
 
     /**
-     * Removes the approval. A partly sent issue becomes "failed", so it can be continued.
-     * A test goes back to "idle", unless subscribers already got the issue.
+     * Removes the approval. A partly sent issue becomes or stays "failed", so it can
+     * be continued. Everything else goes back to "idle".
      */
     public function cancelSend(DataContainer $dc): void
     {
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
+        $test = (bool) $newsletter['sendTestOnly'];
 
-        if ($newsletter['sendTestOnly'] && 'sent' !== $newsletter['sendState'] && !$this->connection->fetchOne('SELECT 1 FROM tl_newsletter_send_log WHERE pid=?', [$newsletter['id']])) {
-            $changed = $this->connection->executeStatement(
-                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0, sendState='idle', sendDone=0, sendTotal=0, sendError='' WHERE id=? AND sendApproved=1",
-                [$newsletter['id']],
+        // Only if no subscriber can have the issue. Decided by the statement itself, as
+        // a running send may reach the first one at any moment
+        $unreached = 'WHERE n.id=? AND n.sendApproved=1 AND NOT '.DbalSendStorage::REACHED;
+        $changed = $test
+            ? $this->connection->executeStatement("UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0, n.sendState='idle', n.sendDone=0, n.sendTotal=0, n.sendError='' $unreached", [$newsletter['id']])
+            : $this->connection->executeStatement(
+                "UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0,
+                    n.sendError=IF(n.sendState='failed' AND n.sendError='', ?, n.sendError),
+                    n.sendState=IF(n.sendState='sending', 'idle', n.sendState) $unreached",
+                [$this->trans('nlCancelledPartly'), $newsletter['id']],
             );
 
-            $this->info($changed ? 'nlCancelledTest' : 'nlNothingToDo', $newsletter);
+        if (!$changed && $this->status->reachedSubscribers($newsletter)) {
+            $counts = $this->status->freshCounts($newsletter);
+            // "idle" stays: such an issue has been sent by hand, or is never picked up
+            $changed = $this->connection->executeStatement(
+                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
+                    sendDone=IF(sendState='idle', sendDone, ?), sendTotal=IF(sendState='idle', sendTotal, ?),
+                    sendError=IF(sendState IN ('sending', 'dryrun', 'failed') AND sendError='', ?, sendError),
+                    sendState=IF(sendState IN ('sending', 'dryrun'), 'failed', sendState)
+                    WHERE id=? AND sendApproved=1 AND sendState!='sent'",
+                [$counts['sendDone'], $counts['sendTotal'], $this->trans('nlCancelledPartly'), $newsletter['id']],
+            );
         }
 
-        $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
-                sendState=IF(sendState='sending', IF(sendDone>0, 'failed', 'idle'), sendState),
-                sendError=IF(sendState='failed' AND sendError='', ?, sendError)
-                WHERE id=? AND sendApproved=1",
-            [$this->trans('nlCancelledPartly'), $newsletter['id']],
-        );
-
-        $this->info($changed ? 'nlCancelled' : 'nlNothingToDo', $newsletter);
+        $message = $test ? 'nlCancelledTest' : 'nlCancelled';
+        $this->info($changed ? $message : 'nlNothingToDo', $newsletter);
     }
 
     /**

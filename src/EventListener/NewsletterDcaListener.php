@@ -63,10 +63,24 @@ class NewsletterDcaListener
         $messages = $this->framework->getAdapter(Message::class);
 
         // A manual send must not run next to or on top of a scheduled send
-        if ('send' === $key && \in_array($row['sendState'], ['sending', 'failed'], true)) {
-            $messages->addError($this->trans($this->status->isTest($row) ? 'nlSendBlockedTest' : 'nlSendBlocked'));
+        if ('send' === $key) {
+            $reachedThenTested = 'dryrun' === $row['sendState'] && $this->status->reachedSubscribers($row);
 
-            throw new RedirectResponseException($this->listUrl($row));
+            if ($reachedThenTested || \in_array($row['sendState'], ['sending', 'failed'], true)) {
+                $messages->addError($this->trans(match (true) {
+                    $reachedThenTested => 'nlSendBlockedAfterTest',
+                    $this->status->isTest($row) => 'nlSendBlockedTest',
+                    default => 'nlSendBlocked',
+                }));
+
+                throw new RedirectResponseException($this->listUrl($row));
+            }
+
+            // The manual send starts now (not its preview mail). It ends the finished test,
+            // or saving later would take the issue for one which the scheduled send left partly sent
+            if ('dryrun' === $row['sendState'] && $request->query->has('token') && !$request->query->has('preview')) {
+                $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendDone' => 0, 'sendTotal' => 0], ['id' => $id]);
+            }
         }
 
         if ($this->countElements($id)) {
@@ -145,7 +159,8 @@ class NewsletterDcaListener
 
     /**
      * Saving a finished test again allows the next scheduled send, and saving without
-     * the approval cancels a test. Numbers of an earlier attempt do not survive.
+     * the approval cancels a test. A partly sent issue returns to "failed" after a
+     * test: the scheduled send would never pick it up in "idle".
      */
     #[AsCallback(table: 'tl_newsletter', target: 'config.onsubmit')]
     public function onSubmit(DataContainer $dc): void
@@ -156,12 +171,17 @@ class NewsletterDcaListener
             return;
         }
 
-        $cancelledTest = $row['sendTestOnly']
-            && !$row['sendApproved']
-            && \in_array($row['sendState'], ['sending', 'failed'], true)
-            && !$this->connection->fetchOne('SELECT 1 FROM tl_newsletter_send_log WHERE pid=?', [$row['id']]);
+        $reached = $this->status->reachedSubscribers($row);
+        $cancelledTest = $row['sendTestOnly'] && !$row['sendApproved'] && \in_array($row['sendState'], ['sending', 'failed'], true);
+        $testEnded = 'dryrun' === $row['sendState'] || ($cancelledTest && 'sending' === $row['sendState']);
 
-        if ('dryrun' === $row['sendState'] || $cancelledTest) {
+        if ($reached && $testEnded) {
+            $this->connection->update(
+                'tl_newsletter',
+                ['sendState' => 'failed', 'sendError' => $this->trans('nlCancelledPartly'), 'sendLock' => 0, ...$this->status->freshCounts($row)],
+                ['id' => $row['id']],
+            );
+        } elseif (!$reached && ('dryrun' === $row['sendState'] || $cancelledTest)) {
             $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendError' => '', 'sendLock' => 0, 'sendDone' => 0, 'sendTotal' => 0], ['id' => $row['id']]);
         } elseif ('failed' === $row['sendState']) {
             $this->connection->update('tl_newsletter', $this->status->freshCounts($row), ['id' => $row['id']]);

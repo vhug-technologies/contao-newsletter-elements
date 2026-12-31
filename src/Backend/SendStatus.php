@@ -35,26 +35,30 @@ class SendStatus
 
     public function countTestRecipients(array $row): int
     {
-        $list = (string) $this->connection->fetchOne('SELECT nl_testRecipients FROM tl_newsletter_channel WHERE id=?', [$row['pid']]);
+        return \count($this->testRecipients($row));
+    }
 
-        return \count(DbalSendStorage::parseRecipients($list));
+    public function reachedSubscribers(array $row): bool
+    {
+        return $this->storage->reachedSubscribers((int) $row['id']);
     }
 
     /**
-     * The numbers to store when a send starts again, so that none of an earlier
-     * attempt (or of the other mode) remain.
+     * The numbers to store when a send starts again or stops, so that none of an
+     * earlier attempt (or of the other mode) remain. Once subscribers got the issue
+     * they are always those of the subscribers.
      *
      * @return array{sendDone: int, sendTotal: int}
      */
     public function freshCounts(array $row): array
     {
-        if ($row['sendTestOnly']) {
+        if ($row['sendTestOnly'] && !$this->reachedSubscribers($row)) {
             return ['sendDone' => 0, 'sendTotal' => $this->countTestRecipients($row)];
         }
 
         $done = $this->storage->countDone((int) $row['id']);
 
-        return ['sendDone' => $done, 'sendTotal' => $done + $this->countOpenRecipients($row)];
+        return ['sendDone' => $done, 'sendTotal' => $done + $this->storage->countRemaining($this->issue($row))];
     }
 
     /**
@@ -66,7 +70,7 @@ class SendStatus
             $question = \sprintf($this->trans('nlConfirmContinueTest'), $this->countTestRecipients($row));
         } else {
             $channel = (string) $this->connection->fetchOne('SELECT title FROM tl_newsletter_channel WHERE id=?', [$row['pid']]);
-            $question = \sprintf($this->trans('nlConfirmContinue'), $this->countOpenRecipients($row), StringUtil::decodeEntities($channel));
+            $question = \sprintf($this->trans('nlConfirmContinue'), $this->storage->countRemaining($this->issue($row)), StringUtil::decodeEntities($channel));
         }
 
         if (MailerBypassedException::matches((string) $row['sendError'])) {
@@ -78,16 +82,27 @@ class SendStatus
 
     /**
      * Sent along with the click. If it no longer fits, the question which was
-     * confirmed is out of date.
+     * confirmed is out of date, or the same number now stands for other people.
      */
     public function continueHash(array $row): string
     {
-        return substr(hash('sha256', $this->continueQuestion($row)), 0, 16);
+        $addresses = $row['sendTestOnly'] ? $this->testRecipients($row) : $this->storage->remainingAddresses($this->issue($row));
+        sort($addresses);
+
+        return substr(hash('sha256', $this->continueQuestion($row)."\n".implode("\n", $addresses)), 0, 16);
     }
 
-    private function countOpenRecipients(array $row): int
+    /**
+     * @return list<string>
+     */
+    private function testRecipients(array $row): array
     {
-        return $this->storage->countRemaining(new Issue((int) $row['id'], '', (int) $row['pid'], ''));
+        return DbalSendStorage::parseRecipients((string) $this->connection->fetchOne('SELECT nl_testRecipients FROM tl_newsletter_channel WHERE id=?', [$row['pid']]));
+    }
+
+    private function issue(array $row): Issue
+    {
+        return new Issue((int) $row['id'], '', (int) $row['pid'], '');
     }
 
     private function trans(string $key): string

@@ -233,6 +233,19 @@ class ScheduledSendRunnerTest extends TestCase
         $this->assertSame('failed', $storage->state);
     }
 
+    public function testATestKeepsTheNumbersOfAPartlySentIssue(): void
+    {
+        foreach ([DispatcherInterface::SENT, DispatcherInterface::ERROR] as $result) {
+            $storage = new InMemoryStorage(['a@x.test', 'b@x.test', 'c@x.test'], true, ['t@x.test']);
+            $storage->log = ['a@x.test' => self::NOW];
+            $this->results = ['t@x.test' => $result];
+
+            $this->run_($storage);
+
+            $this->assertSame([1, 3], $storage->counts);
+        }
+    }
+
     public function testACancelledTestSendStaysCancelled(): void
     {
         $storage = new InMemoryStorage(['a@x.test'], true, ['t@x.test']);

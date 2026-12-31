@@ -10,6 +10,9 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 class DbalSendStorage implements SendStorageInterface
 {
+    /** SQL for reachedSubscribers(), for statements which must decide and change in one step */
+    public const REACHED = '(n.sent=1 OR EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id))';
+
     private const DUE = "n.sendApproved=1 AND n.sendAt!='' AND CAST(n.sendAt AS UNSIGNED)<=:now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
 
     private const NOT_LOGGED = 'r.pid=:channel AND r.active=1 AND NOT EXISTS (SELECT 1 FROM tl_newsletter_send_log l WHERE l.pid=:id AND l.recipient=r.email)';
@@ -89,6 +92,19 @@ class DbalSendStorage implements SendStorageInterface
     public function countDone(int $id): int
     {
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_newsletter_send_log WHERE pid=?', [$id]);
+    }
+
+    public function reachedSubscribers(int $id): bool
+    {
+        return (bool) $this->connection->fetchOne('SELECT 1 FROM tl_newsletter n WHERE n.id=? AND '.self::REACHED, [$id]);
+    }
+
+    public function remainingAddresses(Issue $issue): array
+    {
+        return $this->connection->fetchFirstColumn(
+            'SELECT DISTINCT r.email FROM tl_newsletter_recipients r WHERE '.self::NOT_LOGGED.' ORDER BY r.email',
+            ['channel' => $issue->channelId, 'id' => $issue->id],
+        );
     }
 
     public function claim(int $id, string $email, int $now): bool
