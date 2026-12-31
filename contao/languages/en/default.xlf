@@ -72,10 +72,10 @@
         <source>Cancel the scheduled test send of newsletter ID %s</source>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmContinueTest">
-        <source>Continue the test send? Test mail to %s test recipient(s).</source>
+        <source>Continue the test send? Test mail to %s test recipient(s). It starts with the next cron run.</source>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmContinue">
-        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only).</source>
+        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only). It starts with the next cron run.</source>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmQueued">
         <source>Warning: a mail may still be in the mail queue. If you continue, that recipient can get it a second time.</source>
@@ -104,9 +104,6 @@
       <trans-unit id="MSC.nlSendBlockedTestPartly">
         <source>The scheduled send of this issue has stopped, and "Test send only" is ticked. Fix the cause first, then untick "Test send only", click "Save", then "Continue send".</source>
       </trans-unit>
-      <trans-unit id="MSC.nlSendBlockedPartly">
-        <source>Some subscribers already have this issue from the scheduled send. Use "Continue send" in the list: only the others get it. If "Test send only" is ticked, untick it and click "Save" first.</source>
-      </trans-unit>
       <trans-unit id="MSC.nlSendMarkedSent">
         <source>This issue is marked as sent: subscribers may already have it. Sending it here mails it to all of them again.</source>
       </trans-unit>
@@ -114,10 +111,37 @@
         <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlockedMeanwhile">
-        <source>The scheduled send has just started on this issue. Nothing was sent by hand.</source>
+        <source>This issue has changed since the send page was opened. Nothing was sent by hand. Open the send page again.</source>
       </trans-unit>
       <trans-unit id="MSC.nlStoppedBeforeTest">
         <source>The scheduled send to the subscribers had stopped before this test send.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendPartlyOld">
+        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Safe ways: a copy of this issue for the missing people, or a manual send on this page with "Offset".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlTestOverNotApproved">
+        <source>"Test send only" is off and the send date has passed, so the approval has been removed: nothing goes out. To send to %s subscriber(s), set the date and approve again.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNowForSubscribers">
+        <source>"Test send only" is off: the issue goes to %s subscriber(s) on %s.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoDate">
+        <source>No send date is set: nothing will be sent.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoTestRecipients">
+        <source>The channel has no test recipients. Enter them in the channel settings under "Test recipients".</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorTestMails">
+        <source>%s test mail(s) were rejected by the mail server, see the system log.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorMails">
+        <source>%s mail(s) could not be sent, see the system log.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorNoRecipients">
+        <source>The channel has no active recipients.</source>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorQueued">
+        <source>A mail did not go the direct way and may be in the mail queue.</source>
       </trans-unit>
       <trans-unit id="MSC.nlSendScheduledTest">
         <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source>

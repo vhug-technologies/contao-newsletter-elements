@@ -87,7 +87,7 @@ class InMemoryStorage implements SendStorageInterface
 
     public function scheduledSendStarted(int $id): bool
     {
-        return $this->log || ($this->sent && \in_array($this->state, ['sending', 'failed'], true));
+        return ($this->sent || $this->log) && \in_array($this->state, ['sending', 'failed'], true);
     }
 
     public function remainingAddresses(Issue $issue): array

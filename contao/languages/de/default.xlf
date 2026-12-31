@@ -72,10 +72,10 @@
         <source>Cancel the scheduled test send of newsletter ID %s</source><target>Geplanten Testversand des Newsletters ID %s abbrechen</target>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmContinueTest">
-        <source>Continue the test send? Test mail to %s test recipient(s).</source><target>Testversand fortsetzen? Testmail an %s Testempfänger.</target>
+        <source>Continue the test send? Test mail to %s test recipient(s). It starts with the next cron run.</source><target>Testversand fortsetzen? Testmail an %s Testempfänger. Er startet beim nächsten Cronlauf.</target>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmContinue">
-        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only).</source><target>Versand fortsetzen? Newsletter an %s Abonnent(en) von „%s“ (nur noch offene Empfänger).</target>
+        <source>Continue the send? Newsletter to %s subscriber(s) of "%s" (still open recipients only). It starts with the next cron run.</source><target>Versand fortsetzen? Newsletter an %s Abonnent(en) von „%s“ (nur noch offene Empfänger). Er startet beim nächsten Cronlauf.</target>
       </trans-unit>
       <trans-unit id="MSC.nlConfirmQueued">
         <source>Warning: a mail may still be in the mail queue. If you continue, that recipient can get it a second time.</source><target>Achtung: Eine Mail liegt möglicherweise noch in der Warteschlange. Beim Fortsetzen kann sie bei diesem Empfänger ein zweites Mal ankommen.</target>
@@ -104,9 +104,6 @@
       <trans-unit id="MSC.nlSendBlockedTestPartly">
         <source>The scheduled send of this issue has stopped, and "Test send only" is ticked. Fix the cause first, then untick "Test send only", click "Save", then "Continue send".</source><target>Der zeitgesteuerte Versand dieser Ausgabe ist abgebrochen, und "Nur Testversand" ist angehakt. Behebe zuerst die Ursache, entferne dann den Haken bei "Nur Testversand", klicke "Speichern" und danach "Versand fortsetzen".</target>
       </trans-unit>
-      <trans-unit id="MSC.nlSendBlockedPartly">
-        <source>Some subscribers already have this issue from the scheduled send. Use "Continue send" in the list: only the others get it. If "Test send only" is ticked, untick it and click "Save" first.</source><target>Ein Teil der Abonnenten hat diese Ausgabe schon aus dem zeitgesteuerten Versand. Nutze "Versand fortsetzen" in der Liste: Nur die übrigen bekommen sie. Ist "Nur Testversand" angehakt, entferne zuerst den Haken und klicke "Speichern".</target>
-      </trans-unit>
       <trans-unit id="MSC.nlSendMarkedSent">
         <source>This issue is marked as sent: subscribers may already have it. Sending it here mails it to all of them again.</source><target>Diese Ausgabe ist als versendet markiert: Abonnenten haben sie möglicherweise schon. Ein Versand auf dieser Seite schickt sie noch einmal an alle.</target>
       </trans-unit>
@@ -114,10 +111,37 @@
         <source>This issue is marked as sent, so subscribers may already have it. The scheduled send does not send it again: the approval has been removed.</source><target>Diese Ausgabe ist als versendet markiert, Abonnenten haben sie also möglicherweise schon. Der zeitgesteuerte Versand verschickt sie nicht noch einmal: Die Freigabe wurde entfernt.</target>
       </trans-unit>
       <trans-unit id="MSC.nlSendBlockedMeanwhile">
-        <source>The scheduled send has just started on this issue. Nothing was sent by hand.</source><target>Der zeitgesteuerte Versand hat diese Ausgabe gerade begonnen. Von Hand wurde nichts versendet.</target>
+        <source>This issue has changed since the send page was opened. Nothing was sent by hand. Open the send page again.</source><target>Diese Ausgabe hat sich geändert, seit die Versandseite geöffnet wurde. Von Hand wurde nichts versendet. Öffne die Versandseite erneut.</target>
       </trans-unit>
       <trans-unit id="MSC.nlStoppedBeforeTest">
         <source>The scheduled send to the subscribers had stopped before this test send.</source><target>Der zeitgesteuerte Versand an die Abonnenten war vor diesem Testversand abgebrochen.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlSendPartlyOld">
+        <source>According to the send log, %s subscriber(s) already have this issue from the scheduled send. Whether others got it by hand cannot be known here. Safe ways: a copy of this issue for the missing people, or a manual send on this page with "Offset".</source><target>Laut Versandprotokoll haben %s Abonnent(en) diese Ausgabe schon aus dem zeitgesteuerten Versand. Ob weitere sie von Hand bekommen haben, ist hier nicht erkennbar. Sichere Wege: eine Kopie dieser Ausgabe für die Fehlenden oder ein manueller Versand auf dieser Seite mit "Versatz".</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlTestOverNotApproved">
+        <source>"Test send only" is off and the send date has passed, so the approval has been removed: nothing goes out. To send to %s subscriber(s), set the date and approve again.</source><target>"Nur Testversand" ist aus und der Versandzeitpunkt ist vorbei, deshalb wurde die Freigabe entfernt: Nichts wird versendet. Für den Versand an %s Abonnent(en) setze den Zeitpunkt und gib erneut frei.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlNowForSubscribers">
+        <source>"Test send only" is off: the issue goes to %s subscriber(s) on %s.</source><target>"Nur Testversand" ist aus: Die Ausgabe geht an %s Abonnent(en), und zwar am %s.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoDate">
+        <source>No send date is set: nothing will be sent.</source><target>Es ist kein Versandzeitpunkt gesetzt: Es wird nichts versendet.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlNoTestRecipients">
+        <source>The channel has no test recipients. Enter them in the channel settings under "Test recipients".</source><target>Der Verteiler hat keine Testempfänger. Trage sie in den Einstellungen des Verteilers unter "Testempfänger" ein.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorTestMails">
+        <source>%s test mail(s) were rejected by the mail server, see the system log.</source><target>%s Testmail(s) wurden vom Mailserver abgelehnt, siehe System-Log.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorMails">
+        <source>%s mail(s) could not be sent, see the system log.</source><target>%s Mail(s) konnten nicht versendet werden, siehe System-Log.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorNoRecipients">
+        <source>The channel has no active recipients.</source><target>Der Verteiler hat keine aktiven Empfänger.</target>
+      </trans-unit>
+      <trans-unit id="MSC.nlErrorQueued">
+        <source>A mail did not go the direct way and may be in the mail queue.</source><target>Eine Mail ist nicht direkt versendet worden und liegt möglicherweise in der Warteschlange.</target>
       </trans-unit>
       <trans-unit id="MSC.nlSendScheduledTest">
         <source>This issue is approved for a scheduled test send (%s test recipient(s)). Sending it manually replaces the scheduled test send.</source><target>Diese Ausgabe ist für den zeitgesteuerten Testversand freigegeben (%s Testempfänger). Ein manueller Versand ersetzt ihn.</target>

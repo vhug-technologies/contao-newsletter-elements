@@ -48,6 +48,8 @@ class SendStateTest extends TestCase
 
     private RequestStack $requestStack;
 
+    private Session|null $session = null;
+
     /** @var list<string> */
     private array $mails = [];
 
@@ -56,6 +58,8 @@ class SendStateTest extends TestCase
 
     protected function setUp(): void
     {
+        $GLOBALS['TL_CONFIG']['datimFormat'] = 'Y-m-d H:i';
+
         if (!$url = getenv('TEST_DATABASE_URL')) {
             $this->markTestSkipped('Set TEST_DATABASE_URL to an empty database');
         }
@@ -96,7 +100,7 @@ class SendStateTest extends TestCase
 
     public function testSavingAfterATestReturnsAPartlySentIssueToFailed(): void
     {
-        $this->partlySent(['sendTestOnly' => 1, 'sendState' => 'dryrun', 'sendDone' => 0, 'sendTotal' => 2]);
+        $this->partlySent(['sendTestOnly' => 1, 'sendState' => 'dryrun', 'sendError' => DbalSendStorage::STOPPED_BEFORE_TEST, 'sendDone' => 0, 'sendTotal' => 2]);
 
         $this->save();
 
@@ -105,7 +109,7 @@ class SendStateTest extends TestCase
 
     public function testNoManualSendAfterTheTestOfAPartlySentIssue(): void
     {
-        $this->partlySent(['sendTestOnly' => 1, 'sendState' => 'dryrun']);
+        $this->partlySent(['sendTestOnly' => 1, 'sendState' => 'dryrun', 'sendError' => DbalSendStorage::STOPPED_BEFORE_TEST]);
 
         $this->expectException(RedirectResponseException::class);
 
@@ -226,8 +230,7 @@ class SendStateTest extends TestCase
             'nlSendBlockedTest' => [['sendState' => 'failed', 'sendTestOnly' => 1], 0],
             'nlSendBlockedTestRunning' => [['sendState' => 'sending', 'sendTestOnly' => 1], 0],
             'nlSendBlockedTestPartly' => [['sendState' => 'failed', 'sent' => 1, 'sendTestOnly' => 1], 3],
-            'nlSendBlockedAfterTest' => [['sendState' => 'dryrun', 'sent' => 1, 'sendTestOnly' => 1], 3],
-            'nlSendBlockedPartly' => [['sendState' => 'idle', 'sent' => 1], 3],
+            'nlSendBlockedAfterTest' => [['sendState' => 'dryrun', 'sent' => 1, 'sendTestOnly' => 1, 'sendError' => DbalSendStorage::STOPPED_BEFORE_TEST], 3],
         ];
 
         foreach ($cases as $key => [$data, $logged]) {
@@ -276,8 +279,9 @@ class SendStateTest extends TestCase
                         // running or has failed shows that it was the scheduled one
                         $mayHaveIt = match (true) {
                             'sent' === $state => $subscribers,
-                            $logged > 0 => \array_slice($subscribers, 0, $logged),
+                            // By hand, also with an offset and next to a log
                             $sent && \in_array($state, ['idle', 'dryrun'], true) => $subscribers,
+                            $logged > 0 => \array_slice($subscribers, 0, $logged),
                             default => [],
                         };
 
@@ -369,8 +373,10 @@ class SendStateTest extends TestCase
     {
         $this->issue([]);
 
-        // The cron takes the issue after the send page has read it
+        // The cron takes the issue after the click has read it
         $storage = new class($this->db) extends DbalSendStorage {
+            public bool $cronIsNext = false;
+
             public function __construct(private readonly Connection $db)
             {
                 parent::__construct($db);
@@ -379,12 +385,177 @@ class SendStateTest extends TestCase
             public function scheduledSendStarted(int $id): bool
             {
                 $result = parent::scheduledSendStarted($id);
-                $this->acquireLock($id, time());
+
+                if ($this->cronIsNext) {
+                    $this->acquireLock($id, time());
+                }
 
                 return $result;
             }
         };
         $this->status = new SendStatus($this->db, $storage, $this->translator());
+        $this->openSendPage();
+        $storage->cronIsNext = true;
+
+        $this->assertClickRefused();
+        $this->assertSame(['sending', 1], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
+    }
+
+    /**
+     * The page was opened before the scheduled send, the button is clicked afterwards.
+     */
+    public function testAnOutdatedSendPageDoesNotSendAgain(): void
+    {
+        $this->issue([]);
+        $this->openSendPage();
+        $this->cron();
+
+        $this->assertClickRefused();
+        $this->assertSame('sent', $this->row()['sendState']);
+
+        // Shown again, it warns and may send, as core does for every sent issue
+        $this->messages = [];
+        $this->openSendPage();
+        $this->assertContains('MSC.nlSendMarkedSent', $this->messages);
+        $this->assertNotContains('MSC.nlSendScheduled', $this->messages, 'Nothing is left to replace');
+        $this->openSendPage(['token' => 'current'], 'current');
+    }
+
+    public function testTheFollowingRequestsOfAManualSendPass(): void
+    {
+        foreach ([[], ['sent' => 1, 'sendState' => 'sent'], ['sent' => 1, 'sendState' => 'dryrun']] as $data) {
+            $this->reset($data, 0);
+            $this->sendByHand();
+            $this->openSendPage(['token' => 'current', 'start' => 10], 'current');
+            $this->openSendPage(['token' => 'current', 'start' => 20], 'current');
+        }
+
+        $this->assertNotContains('MSC.nlSendBlockedMeanwhile', $this->messages);
+    }
+
+    /**
+     * 0.9.8 let such an issue be sent by hand, which with "Offset" leaves no trace.
+     */
+    public function testAnOldPartlySentIssueIsNeverContinued(): void
+    {
+        foreach (['idle', 'dryrun'] as $state) {
+            $this->reset(['sent' => 1, 'date' => '1', 'sendState' => $state], 3);
+
+            $this->messages = [];
+            $this->openSendPage();
+            $this->assertContains('MSC.nlSendPartlyOld', $this->messages, 'The page is open, with the warning');
+
+            $this->save();
+            $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+            $this->cron();
+
+            $this->assertSame([], $this->mails, $state);
+            $this->assertSame('idle', $this->row()['sendState'], $state);
+        }
+    }
+
+    public function testUntickingTheTestAfterTheDateRemovesTheApproval(): void
+    {
+        foreach (['dryrun', 'idle', 'sending', 'failed'] as $state) {
+            $this->reset(['sendTestOnly' => 1, 'sendState' => $state], 0);
+            $this->messages = [];
+
+            $this->untickTest();
+
+            $this->assertSame(['idle', 0], [$this->row()['sendState'], (int) $this->row()['sendApproved']], $state);
+            $this->assertSame(['MSC.nlTestOverNotApproved'], $this->messages, $state);
+            $this->cron();
+            $this->assertSame([], $this->mails, $state);
+        }
+    }
+
+    public function testUntickingTheTestBeforeTheDateKeepsTheApproval(): void
+    {
+        $this->issue(['sendTestOnly' => 1, 'sendState' => 'dryrun', 'sendAt' => (string) (time() + 3600)]);
+
+        $this->untickTest();
+
+        $this->assertSame(['idle', 1], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
+        $this->assertSame(['MSC.nlNowForSubscribers'], $this->messages);
+    }
+
+    public function testSaysThatNothingIsSentWithoutADate(): void
+    {
+        $this->issue(['sendAt' => '']);
+
+        $this->save();
+
+        $this->assertSame(['MSC.nlNoDate'], $this->messages);
+    }
+
+    public function testContinueStartsAtOnceAlsoWithAFutureDate(): void
+    {
+        $this->issue(['sent' => 1, 'sendState' => 'failed', 'sendAt' => (string) (time() + 3600)]);
+
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+
+        $this->assertCount(7, $this->mails);
+    }
+
+    public function testDoesNotContinueATestWithoutTestRecipients(): void
+    {
+        $this->db->update('tl_newsletter_channel', ['nl_testRecipients' => ''], ['id' => 1]);
+        $this->issue(['sendState' => 'failed', 'sendTestOnly' => 1]);
+
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+
+        $this->assertSame('failed', $this->row()['sendState']);
+        $this->assertSame(['MSC.nlNoTestRecipients'], $this->messages);
+    }
+
+    public function testShowsNoStateWhileSaving(): void
+    {
+        $this->issue(['sendState' => 'failed']);
+
+        $this->openForm('POST');
+        $this->assertSame([], $this->messages);
+
+        $this->openForm('GET');
+        $this->assertNotSame([], $this->messages);
+    }
+
+    public function testShowsKnownErrorsTranslated(): void
+    {
+        foreach (['2 mail(s) could not be sent, see the system log' => 'nlErrorMails', '1 test mail(s) rejected by the transport, see the system log' => 'nlErrorTestMails', 'The channel has no active recipients' => 'nlErrorNoRecipients'] as $error => $key) {
+            $this->reset(['sendState' => 'failed', 'sendError' => $error], 0);
+            $this->messages = [];
+
+            $this->openForm('GET');
+
+            $this->assertContains("MSC.$key", $this->messages);
+            $this->assertNotContains($error, $this->messages);
+        }
+    }
+
+    /**
+     * As it is on the live site: through opening the form and the send page, saving
+     * and the cron before its date.
+     */
+    public function testTheScheduledIssueStaysUnchanged(): void
+    {
+        $this->issue(['sendAt' => (string) (time() + 86400 * 28), 'sendTotal' => 5]);
+        $row = $this->row();
+
+        $this->openForm('GET');
+        $this->openSendPage();
+        $this->listener()->onSaveTestOnly('', $this->dc());
+        $this->openForm('POST');
+        $this->save();
+        $this->cron();
+
+        $this->assertSame($row, $this->row());
+        $this->assertSame([], $this->mails);
+    }
+
+    private function assertClickRefused(): void
+    {
+        $this->messages = [];
 
         try {
             $this->openSendPage(['token' => 'current'], 'current');
@@ -392,51 +563,22 @@ class SendStateTest extends TestCase
         } catch (RedirectResponseException) {
         }
 
-        $this->assertSame(['sending', 1], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
         $this->assertSame(['MSC.nlSendBlockedMeanwhile'], $this->messages);
     }
 
-    /**
-     * As 0.9.8 could leave it: failed, tested, saved.
-     */
-    public function testAnEmptyDateDoesNotBreakTheStatementsWhichReadIt(): void
+    private function untickTest(): void
     {
-        $this->issue(['sent' => 1, 'date' => '', 'sendAt' => '']);
-        $this->log(3);
-
-        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
-        $this->press('cancelSend');
-
-        $this->assertSame('failed', $this->row()['sendState']);
+        $listener = $this->listener();
+        $listener->onSaveTestOnly('', $this->dc());
+        $this->db->update('tl_newsletter', ['sendTestOnly' => 0], ['id' => 1]);
+        $listener->onSubmit($this->dc());
     }
 
-    public function testAPartlySentIssueLeftAtIdleCanBeContinued(): void
+    private function openForm(string $method): void
     {
-        $this->issue(['sent' => 1, 'date' => '1', 'sendAt' => (string) (time() + 3600)]);
-        $this->log(3);
-
-        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
-        $this->cron();
-
-        $this->assertSame(['reader4@example.com', 'reader5@example.com', 'reader6@example.com', 'reader7@example.com'], $this->mails);
-        $this->assertSame('sent', $this->row()['sendState']);
-    }
-
-    /**
-     * Core sets the date with every send by hand: after the log, everybody may have it.
-     */
-    public function testAPartlySentIssueWhichWasThenSentByHandIsNotContinued(): void
-    {
-        foreach (['idle', 'dryrun'] as $state) {
-            $this->reset(['sent' => 1, 'date' => '2', 'sendState' => $state], 3);
-
-            $this->assertFalse($this->status->canContinue($this->row()));
-            $this->save();
-            $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
-            $this->cron();
-
-            $this->assertSame([], $this->mails, $state);
-        }
+        $this->requestStack->push(new Request(['table' => 'tl_newsletter', 'act' => 'edit', 'id' => 1], server: ['REQUEST_METHOD' => $method]));
+        $this->listener()->onLoad();
+        $this->requestStack->pop();
     }
 
     public function testShowsTheStoredMarkerInTheLanguageOfTheUser(): void
@@ -603,6 +745,7 @@ class SendStateTest extends TestCase
      */
     private function sendByHand(): void
     {
+        $this->openSendPage();
         $this->openSendPage(['token' => 'current'], 'current');
         $this->db->update('tl_newsletter', ['sent' => 1], ['id' => 1]);
     }
@@ -610,7 +753,8 @@ class SendStateTest extends TestCase
     private function openSendPage(array $query = [], string $token = ''): void
     {
         $request = new Request([...$query, 'table' => 'tl_newsletter', 'key' => 'send', 'id' => 1]);
-        $request->setSession(new Session(new MockArraySessionStorage()));
+        $this->session ??= new Session(new MockArraySessionStorage());
+        $request->setSession($this->session);
         $request->getSession()->set('tl_newsletter_send', $token);
         $this->requestStack->push($request);
 

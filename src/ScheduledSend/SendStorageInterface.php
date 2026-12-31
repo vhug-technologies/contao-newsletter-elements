@@ -45,10 +45,9 @@ interface SendStorageInterface
     public function countDone(int $id): int;
 
     /**
-     * Whether it is certain that the scheduled send has started on this issue, so that
-     * it may be continued. Proof is an entry in the send log. The "sent" flag alone is
-     * none, a send by hand sets it too: it only counts in a state which nothing but the
-     * scheduled send can have led to.
+     * Whether it is certain that the scheduled send has started on this issue and may be
+     * continued: "sent" or a log entry, in a state which only the scheduled send leads
+     * to. A send by hand is not logged, so the log alone does not tell who has the issue.
      */
     public function scheduledSendStarted(int $id): bool;
 

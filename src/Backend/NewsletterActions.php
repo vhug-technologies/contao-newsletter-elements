@@ -85,7 +85,7 @@ class NewsletterActions
         $newsletter = $this->getRecord($dc);
         $this->checkToken();
 
-        if (!$this->status->canContinue($newsletter)) {
+        if ('failed' !== $newsletter['sendState']) {
             $this->info('nlNothingToDo', $newsletter);
         }
 
@@ -94,13 +94,16 @@ class NewsletterActions
             $this->info('nlContinueChanged', $newsletter);
         }
 
+        if ($newsletter['sendTestOnly'] && !$this->status->countTestRecipients($newsletter)) {
+            $this->info('nlNoTestRecipients', $newsletter);
+        }
+
         $counts = $this->status->freshCounts($newsletter);
         // The cron only takes an issue whose date has passed
         $now = time();
         $changed = $this->connection->executeStatement(
-            "UPDATE tl_newsletter n SET n.sendAt=IF(n.sendState='idle' AND (n.sendAt='' OR CAST(CONCAT('0', n.sendAt) AS UNSIGNED)>?), ?, n.sendAt),
-                n.sendState='sending', n.sendApproved=1, n.sendLock=0, n.sendError='', n.sendDone=?, n.sendTotal=?
-                WHERE n.id=? AND (n.sendState='failed' OR (n.sendState='idle' AND n.sendTestOnly=0 AND ".DbalSendStorage::STARTED.'))',
+            "UPDATE tl_newsletter SET sendAt=IF(sendAt='' OR CAST(CONCAT('0', sendAt) AS UNSIGNED)>?, ?, sendAt),
+                sendState='sending', sendApproved=1, sendLock=0, sendError='', sendDone=?, sendTotal=? WHERE id=? AND sendState='failed'",
             [$now, (string) $now, $counts['sendDone'], $counts['sendTotal'], $newsletter['id']],
         );
 
@@ -133,13 +136,11 @@ class NewsletterActions
 
         if (!$changed && $this->status->scheduledSendStarted($newsletter)) {
             $counts = $this->status->freshCounts($newsletter);
-            // "idle" stays: such an issue may have been sent by hand since
             $changed = $this->connection->executeStatement(
-                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
-                    sendDone=IF(sendState='idle', sendDone, ?), sendTotal=IF(sendState='idle', sendTotal, ?),
-                    sendError=IF(sendState IN ('sending', 'dryrun', 'failed') AND sendError='', ?, sendError),
+                "UPDATE tl_newsletter SET sendApproved=0, sendLock=0, sendDone=?, sendTotal=?,
+                    sendError=IF(sendError='', ?, sendError),
                     sendState=IF(sendState IN ('sending', 'dryrun'), 'failed', sendState)
-                    WHERE id=? AND sendApproved=1 AND sendState!='sent'",
+                    WHERE id=? AND sendApproved=1 AND sendState IN ('sending', 'dryrun', 'failed')",
                 [$counts['sendDone'], $counts['sendTotal'], $this->trans('nlCancelledPartly'), $newsletter['id']],
             );
         }

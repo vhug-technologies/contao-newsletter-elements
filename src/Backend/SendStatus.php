@@ -44,13 +44,19 @@ class SendStatus
     }
 
     /**
-     * Whether "Continue send" is offered. Besides a failed send, that is an issue which
-     * 0.9.8 could leave at "idle" with a part of the subscribers in the log.
+     * The number of subscribers in the send log.
      */
-    public function canContinue(array $row): bool
+    public function countLogged(array $row): int
     {
-        return 'failed' === ($row['sendState'] ?? null)
-            || ('idle' === ($row['sendState'] ?? null) && !$row['sendTestOnly'] && $this->scheduledSendStarted($row));
+        return $this->storage->countDone((int) $row['id']);
+    }
+
+    /**
+     * The number of subscribers who would get the issue now.
+     */
+    public function countRemaining(array $row): int
+    {
+        return $this->storage->countRemaining($this->issue($row));
     }
 
     /**
