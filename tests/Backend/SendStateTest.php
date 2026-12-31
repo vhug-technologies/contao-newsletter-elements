@@ -13,9 +13,13 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\Security\Csrf\CsrfTokenManagerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use VHUG\NewsletterElementsBundle\Backend\NewsletterActions;
@@ -24,7 +28,11 @@ use VHUG\NewsletterElementsBundle\EventListener\NewsletterDcaListener;
 use VHUG\NewsletterElementsBundle\Rendering\MailImageFactory;
 use VHUG\NewsletterElementsBundle\Rendering\MailLinter;
 use VHUG\NewsletterElementsBundle\Rendering\NewsletterRenderer;
+use VHUG\NewsletterElementsBundle\ScheduledSend\AlertInterface;
 use VHUG\NewsletterElementsBundle\ScheduledSend\DbalSendStorage;
+use VHUG\NewsletterElementsBundle\ScheduledSend\DispatcherInterface;
+use VHUG\NewsletterElementsBundle\ScheduledSend\Issue;
+use VHUG\NewsletterElementsBundle\ScheduledSend\ScheduledSendRunner;
 
 /**
  * The buttons of the back end on a real database: what they may do to an issue
@@ -39,6 +47,12 @@ class SendStateTest extends TestCase
 
     private RequestStack $requestStack;
 
+    /** @var list<string> */
+    private array $mails = [];
+
+    /** @var list<string> */
+    private array $messages = [];
+
     protected function setUp(): void
     {
         if (!$url = getenv('TEST_DATABASE_URL')) {
@@ -47,15 +61,16 @@ class SendStateTest extends TestCase
 
         $this->db = DriverManager::getConnection((new DsnParser(['mysql' => 'pdo_mysql']))->parse($url));
 
-        foreach (['tl_newsletter', 'tl_newsletter_channel', 'tl_newsletter_recipients', 'tl_newsletter_send_log', 'tl_content'] as $table) {
+        foreach (['tl_newsletter', 'tl_newsletter_channel', 'tl_newsletter_recipients', 'tl_newsletter_send_log', 'tl_content', 'tl_member'] as $table) {
             $this->db->executeStatement("DROP TABLE IF EXISTS $table");
         }
 
-        $this->db->executeStatement("CREATE TABLE tl_newsletter (id INT PRIMARY KEY, pid INT DEFAULT 1, sent INT DEFAULT 0, sendApproved INT DEFAULT 1, sendTestOnly INT DEFAULT 0, sendState VARCHAR(16) DEFAULT 'idle', sendLock INT DEFAULT 0, sendDone INT DEFAULT 0, sendTotal INT DEFAULT 0, sendError VARCHAR(255) DEFAULT '')");
+        $this->db->executeStatement("CREATE TABLE tl_newsletter (id INT PRIMARY KEY, pid INT DEFAULT 1, subject VARCHAR(255) DEFAULT '', date VARCHAR(10) DEFAULT '', sendAt VARCHAR(10) DEFAULT '1', sent INT DEFAULT 0, sendApproved INT DEFAULT 1, sendTestOnly INT DEFAULT 0, sendState VARCHAR(16) DEFAULT 'idle', sendLock INT DEFAULT 0, sendDone INT DEFAULT 0, sendTotal INT DEFAULT 0, sendError VARCHAR(255) DEFAULT '')");
         $this->db->executeStatement('CREATE TABLE tl_newsletter_channel (id INT PRIMARY KEY, title VARCHAR(255), nl_testRecipients VARCHAR(255))');
-        $this->db->executeStatement('CREATE TABLE tl_newsletter_recipients (pid INT, email VARCHAR(255), active INT DEFAULT 1)');
+        $this->db->executeStatement('CREATE TABLE tl_newsletter_recipients (id INT AUTO_INCREMENT PRIMARY KEY, pid INT, email VARCHAR(255), active INT DEFAULT 1)');
         $this->db->executeStatement('CREATE TABLE tl_newsletter_send_log (pid INT, recipient VARCHAR(255), tstamp INT, UNIQUE (pid, recipient))');
         $this->db->executeStatement("CREATE TABLE tl_content (pid INT, ptable VARCHAR(64), tstamp INT, invisible INT, start VARCHAR(10), stop VARCHAR(10))");
+        $this->db->executeStatement('CREATE TABLE tl_member (email VARCHAR(255), disable INT, start VARCHAR(10), stop VARCHAR(10))');
         $this->db->insert('tl_newsletter_channel', ['id' => 1, 'title' => 'Channel', 'nl_testRecipients' => 'one@example.com, two@example.com']);
 
         foreach (range(1, 7) as $number) {
@@ -140,15 +155,192 @@ class SendStateTest extends TestCase
         $this->assertState('idle', 0, 0);
     }
 
+    public function testAnOutdatedSendLinkChangesNothing(): void
+    {
+        $this->issue(['sendTestOnly' => 1, 'sendState' => 'dryrun']);
+
+        $this->openSendPage(['token' => 'outdated'], 'current');
+
+        $this->assertSame('dryrun', $this->row()['sendState']);
+    }
+
+    /**
+     * Tested, then sent by hand under 0.9.8: nothing but the "sent" flag tells it.
+     */
+    public function testAnIssueSentByHandAfterATestIsNeverContinued(): void
+    {
+        $this->issue(['sent' => 1, 'sendState' => 'dryrun', 'sendTestOnly' => 1]);
+
+        try {
+            $this->openSendPage();
+        } catch (RedirectResponseException) {
+            // Closed or not, what counts is who gets a mail
+        }
+
+        $this->save(['sendTestOnly' => 0]);
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+
+        $this->assertSame(['idle', 0], [$this->row()['sendState'], (int) $this->row()['sendApproved']]);
+        $this->assertSame([], $this->mails);
+    }
+
+    public function testASendStoppedByTheMailServerCanStillBeContinued(): void
+    {
+        $this->issue(['sent' => 1, 'sendState' => 'failed', 'sendTotal' => 7]);
+
+        $this->press('cancelSend');
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+
+        $this->assertCount(7, $this->mails);
+    }
+
+    public function testATestInBetweenDoesNotLoseAStoppedSend(): void
+    {
+        $this->issue(['sent' => 1, 'sendState' => 'failed', 'sendTestOnly' => 1]);
+
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+        $this->assertSame('dryrun', $this->row()['sendState']);
+
+        $this->save(['sendTestOnly' => 0]);
+        $this->assertSame('failed', $this->row()['sendState']);
+
+        $this->mails = [];
+        $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]);
+        $this->cron();
+
+        $this->assertCount(7, $this->mails);
+    }
+
+    /**
+     * Each message about the closed send page names a way which exists.
+     */
+    public function testSaysWhatHelpsOnTheClosedSendPage(): void
+    {
+        $cases = [
+            'nlSendBlocked' => [['sendState' => 'failed', 'sent' => 1, 'sendApproved' => 0], 0],
+            'nlSendBlockedRunning' => [['sendState' => 'sending'], 0],
+            'nlSendBlockedTest' => [['sendState' => 'failed', 'sendTestOnly' => 1], 0],
+            'nlSendBlockedTestRunning' => [['sendState' => 'sending', 'sendTestOnly' => 1], 0],
+            'nlSendBlockedTestPartly' => [['sendState' => 'failed', 'sent' => 1, 'sendTestOnly' => 1], 3],
+            'nlSendBlockedAfterTest' => [['sendState' => 'dryrun', 'sent' => 1, 'sendTestOnly' => 1], 3],
+            'nlSendBlockedPartly' => [['sendState' => 'idle', 'sent' => 1], 3],
+        ];
+
+        foreach ($cases as $key => [$data, $logged]) {
+            $this->reset($data, $logged);
+            $this->messages = [];
+
+            try {
+                $this->openSendPage();
+                $this->fail("The send page must be closed: $key");
+            } catch (RedirectResponseException) {
+            }
+
+            $this->assertSame(["MSC.$key"], $this->messages);
+        }
+    }
+
+    /**
+     * One sentence for every combination: nobody who may already have the issue gets
+     * it again, and an issue which nobody has can still be sent.
+     */
+    public function testNobodyGetsTheIssueTwiceAndAFreshOneStillGoesOut(): void
+    {
+        $steps = [
+            'cron' => fn () => $this->cron(),
+            'continue' => fn () => $this->press('continueSend', ['confirm' => $this->status->continueHash($this->row())]),
+            'cancel' => fn () => $this->press('cancelSend'),
+            'save' => fn () => $this->save(),
+            'approve' => fn () => $this->save(['sendApproved' => 1]),
+            'unapprove' => fn () => $this->save(['sendApproved' => 0]),
+            'tick test' => fn () => $this->save(['sendTestOnly' => 1]),
+            'untick test' => fn () => $this->save(['sendTestOnly' => 0]),
+        ];
+        $subscribers = array_map(static fn (int $number): string => "reader$number@example.com", range(1, 7));
+
+        foreach (['idle', 'sending', 'failed', 'sent', 'dryrun'] as $state) {
+            foreach ([0, 1] as $sent) {
+                foreach ([0, 3] as $logged) {
+                    foreach ([0, 1] as $test) {
+                        foreach ([0, 1] as $approved) {
+                            $case = "state $state, sent $sent, log $logged, test $test, approved $approved";
+                            $start = ['sendState' => $state, 'sent' => $sent, 'sendTestOnly' => $test, 'sendApproved' => $approved, 'sendTotal' => 5];
+
+                            // "sent" without a log may come from a send by hand. Only a send which is
+                            // running or has failed shows that it was the scheduled one
+                            $mayHaveIt = match (true) {
+                                'sent' === $state => $subscribers,
+                                $logged > 0 => \array_slice($subscribers, 0, $logged),
+                                $sent && \in_array($state, ['idle', 'dryrun'], true) => $subscribers,
+                                default => [],
+                            };
+
+                            // Every state which the buttons lead to, one example of each way there
+                            $seen = [];
+                            $queue = [[]];
+                            $complete = false;
+
+                            while (null !== $path = array_shift($queue)) {
+                                foreach ([...array_keys($steps), null] as $next) {
+                                    $this->reset($start, $logged);
+                                    $this->mails = [];
+
+                                    foreach (null === $next ? $path : [...$path, $next] as $step) {
+                                        $steps[$step]();
+                                    }
+
+                                    $readers = array_values(array_intersect($this->mails, $subscribers));
+                                    $trail = $case.': '.implode(', ', [...$path, $next]);
+                                    $this->assertSame([], array_values(array_intersect($readers, $mayHaveIt)), $trail);
+                                    $this->assertSame(array_unique($readers), $readers, $trail);
+                                    $complete = $complete || 7 === \count($readers);
+
+                                    $row = $this->row();
+                                    $key = implode('|', [$row['sendState'], $row['sent'], $row['sendApproved'], $row['sendTestOnly'], $row['sendError'], \count($this->mails) > 0, $this->db->fetchOne('SELECT COUNT(*) FROM tl_newsletter_send_log')]);
+
+                                    if (null !== $next && !isset($seen[$key]) && \count($path) < 4) {
+                                        $seen[$key] = true;
+                                        $queue[] = [...$path, $next];
+                                    }
+                                }
+                            }
+
+                            if (!$sent && !$logged && 'sent' !== $state) {
+                                $this->assertTrue($complete, "Never goes out: $case");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * As on the live site after the update: approved, idle, "0 of 5" from 0.9.7.
+     */
+    public function testTheIssueWhichIsScheduledNowGoesOutUnchanged(): void
+    {
+        $this->issue(['sendTotal' => 5]);
+
+        $this->cron();
+
+        $this->assertCount(7, $this->mails);
+        $this->assertSame('sent', $this->row()['sendState']);
+    }
+
     public function testAManualSendAfterAPureTestIsNotTakenForAPartlySentOne(): void
     {
         $this->issue(['sendTestOnly' => 1, 'sendState' => 'dryrun']);
 
-        $this->openSendPage(['token' => 'x']);
-        $this->db->update('tl_newsletter', ['sent' => 1], ['id' => 1]);
+        $this->sendByHand();
+        $this->assertSame(['idle', 0], [$this->row()['sendState'], (int) $this->row()['sendApproved']], 'At once, the list must not promise a send');
+
         $this->save();
 
-        $this->assertSame('idle', $this->row()['sendState']);
+        $this->assertState('idle', 0, 0);
     }
 
     private function partlySent(array $data): void
@@ -213,14 +405,57 @@ class SendStateTest extends TestCase
         $this->requestStack->pop();
     }
 
-    private function save(): void
+    private function reset(array $data, int $logged): void
     {
+        $this->db->executeStatement('DELETE FROM tl_newsletter');
+        $this->db->executeStatement('DELETE FROM tl_newsletter_send_log');
+        $this->issue($data);
+
+        if ($logged) {
+            $this->log($logged);
+        }
+    }
+
+    private function save(array $fields = []): void
+    {
+        if ($fields) {
+            $this->db->update('tl_newsletter', $fields, ['id' => 1]);
+        }
+
         $this->listener()->onSubmit($this->dc());
     }
 
-    private function openSendPage(array $query = []): void
+    private function cron(): void
     {
-        $this->requestStack->push(new Request([...$query, 'table' => 'tl_newsletter', 'key' => 'send', 'id' => 1]));
+        $dispatcher = $this->createStub(DispatcherInterface::class);
+        $dispatcher->method('dispatch')->willReturnCallback(function (Issue $issue, \Closure $batch): void {
+            $batch(function (array $recipient): string {
+                $this->mails[] = $recipient['email'];
+
+                return DispatcherInterface::SENT;
+            });
+        });
+
+        $config = ['batch_size' => 50, 'web_batch_size' => 10, 'web_time_budget' => 10, 'failure_threshold' => 5, 'skip_inactive_members' => true, 'log_retention_days' => 30000];
+        $runner = new ScheduledSendRunner(new DbalSendStorage($this->db), $dispatcher, $this->createStub(AlertInterface::class), new NullLogger(), new NativeClock(), $config);
+        $runner->run(time());
+    }
+
+    /**
+     * The request with which core sends, after which it marks the issue as sent.
+     */
+    private function sendByHand(): void
+    {
+        $this->openSendPage(['token' => 'current'], 'current');
+        $this->db->update('tl_newsletter', ['sent' => 1], ['id' => 1]);
+    }
+
+    private function openSendPage(array $query = [], string $token = ''): void
+    {
+        $request = new Request([...$query, 'table' => 'tl_newsletter', 'key' => 'send', 'id' => 1]);
+        $request->setSession(new Session(new MockArraySessionStorage()));
+        $request->getSession()->set('tl_newsletter_send', $token);
+        $this->requestStack->push($request);
 
         try {
             $this->listener()->onLoad();
@@ -237,7 +472,11 @@ class SendStateTest extends TestCase
     private function framework(): ContaoFramework
     {
         $framework = $this->createStub(ContaoFramework::class);
-        $framework->method('getAdapter')->willReturn($this->createStub(Adapter::class));
+        $messages = $this->createStub(Adapter::class);
+        $messages->method('__call')->willReturnCallback(function (string $method, array $arguments): void {
+            $this->messages[] = $arguments[0];
+        });
+        $framework->method('getAdapter')->willReturn($messages);
 
         return $framework;
     }

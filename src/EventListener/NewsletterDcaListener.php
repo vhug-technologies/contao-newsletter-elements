@@ -19,6 +19,7 @@ use Contao\StringUtil;
 use Contao\System;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use VHUG\NewsletterElementsBundle\Backend\SendStatus;
@@ -64,22 +65,21 @@ class NewsletterDcaListener
 
         // A manual send must not run next to or on top of a scheduled send
         if ('send' === $key) {
-            $reachedThenTested = 'dryrun' === $row['sendState'] && $this->status->reachedSubscribers($row);
-
-            if ($reachedThenTested || \in_array($row['sendState'], ['sending', 'failed'], true)) {
-                $messages->addError($this->trans(match (true) {
-                    $reachedThenTested => 'nlSendBlockedAfterTest',
-                    $this->status->isTest($row) => 'nlSendBlockedTest',
-                    default => 'nlSendBlocked',
-                }));
+            if ($reason = $this->whyNoManualSend($row)) {
+                $messages->addError($this->trans($reason));
 
                 throw new RedirectResponseException($this->listUrl($row));
             }
 
-            // The manual send starts now (not its preview mail). It ends the finished test,
-            // or saving later would take the issue for one which the scheduled send left partly sent
-            if ('dryrun' === $row['sendState'] && $request->query->has('token') && !$request->query->has('preview')) {
-                $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendDone' => 0, 'sendTotal' => 0], ['id' => $id]);
+            if (\in_array($row['sendState'], ['idle', 'dryrun'], true)) {
+                if ($this->startsManualSend($request)) {
+                    // It replaces the scheduled send, and it ends a finished test: the
+                    // "sent" flag must not be read as the work of the scheduled send
+                    $this->connection->update('tl_newsletter', ['sendApproved' => 0, 'sendState' => 'idle', 'sendError' => '', 'sendDone' => 0, 'sendTotal' => 0], ['id' => $id]);
+                    $row['sendApproved'] = 0;
+                } elseif ($row['sent']) {
+                    $messages->addInfo($this->trans('nlSendMarkedSent'));
+                }
             }
         }
 
@@ -102,7 +102,7 @@ class NewsletterDcaListener
             return;
         }
 
-        if ('idle' !== $row['sendState'] || $row['sendApproved']) {
+        if ($this->hasState($row)) {
             $messages->addInfo(StringUtil::specialchars($this->describeState($row)));
 
             if ($row['sendError']) {
@@ -159,8 +159,8 @@ class NewsletterDcaListener
 
     /**
      * Saving a finished test again allows the next scheduled send, and saving without
-     * the approval cancels a test. A partly sent issue returns to "failed" after a
-     * test: the scheduled send would never pick it up in "idle".
+     * the approval cancels. An issue on which the send to the subscribers has started
+     * returns to "failed": the scheduled send would never pick it up in "idle".
      */
     #[AsCallback(table: 'tl_newsletter', target: 'config.onsubmit')]
     public function onSubmit(DataContainer $dc): void
@@ -171,19 +171,24 @@ class NewsletterDcaListener
             return;
         }
 
-        $reached = $this->status->reachedSubscribers($row);
-        $cancelledTest = $row['sendTestOnly'] && !$row['sendApproved'] && \in_array($row['sendState'], ['sending', 'failed'], true);
-        $testEnded = 'dryrun' === $row['sendState'] || ($cancelledTest && 'sending' === $row['sendState']);
+        $started = $this->status->scheduledSendStarted($row);
+        $state = $row['sendState'];
 
-        if ($reached && $testEnded) {
+        // An approval would promise a send which never happens
+        if ($row['sendApproved'] && $row['sent'] && ('idle' === $state || ('dryrun' === $state && !$started))) {
+            $this->connection->update('tl_newsletter', ['sendApproved' => 0], ['id' => $row['id']]);
+            $this->framework->getAdapter(Message::class)->addInfo($this->trans('nlMarkedSent'));
+        }
+
+        if ($started && ('dryrun' === $state || ('sending' === $state && !$row['sendApproved']))) {
             $this->connection->update(
                 'tl_newsletter',
                 ['sendState' => 'failed', 'sendError' => $this->trans('nlCancelledPartly'), 'sendLock' => 0, ...$this->status->freshCounts($row)],
                 ['id' => $row['id']],
             );
-        } elseif (!$reached && ('dryrun' === $row['sendState'] || $cancelledTest)) {
+        } elseif (!$started && ('dryrun' === $state || (!$row['sendApproved'] && ('sending' === $state || ('failed' === $state && $row['sendTestOnly']))))) {
             $this->connection->update('tl_newsletter', ['sendState' => 'idle', 'sendError' => '', 'sendLock' => 0, 'sendDone' => 0, 'sendTotal' => 0], ['id' => $row['id']]);
-        } elseif ('failed' === $row['sendState']) {
+        } elseif ('failed' === $state) {
             $this->connection->update('tl_newsletter', $this->status->freshCounts($row), ['id' => $row['id']]);
         }
     }
@@ -211,7 +216,7 @@ class NewsletterDcaListener
             $count = $this->countElements((int) $row['id']);
             $info = [$count ? \sprintf($this->trans('nlElementCount'), $count) : $this->trans('nlClassic')];
 
-            if ('idle' !== $row['sendState'] || $row['sendApproved']) {
+            if ($this->hasState($row)) {
                 $info[] = $this->describeState($row);
             }
 
@@ -230,6 +235,47 @@ class NewsletterDcaListener
 
             return $label;
         };
+    }
+
+    /**
+     * The key of the message which says why the send page is closed, and what helps.
+     */
+    private function whyNoManualSend(array $row): string|null
+    {
+        $started = $this->status->scheduledSendStarted($row);
+        $test = (bool) $row['sendTestOnly'];
+
+        return match ($row['sendState']) {
+            'sending' => $test ? 'nlSendBlockedTestRunning' : 'nlSendBlockedRunning',
+            'failed' => match (true) {
+                !$test => 'nlSendBlocked',
+                $started => 'nlSendBlockedTestPartly',
+                default => 'nlSendBlockedTest',
+            },
+            'dryrun' => $started ? 'nlSendBlockedAfterTest' : null,
+            // Only the send log can say so here
+            'idle' => $started ? 'nlSendBlockedPartly' : null,
+            default => null,
+        };
+    }
+
+    /**
+     * The request with which core sends the mails, not its form and not the preview mail.
+     */
+    private function startsManualSend(Request $request): bool
+    {
+        $token = $request->query->get('token');
+
+        return $token && !$request->query->has('preview') && $request->hasSession() && $token === $request->getSession()->get('tl_newsletter_send');
+    }
+
+    /**
+     * Whether there is something to say about the scheduled send. Not for an issue
+     * which is marked as sent and idle: it is never picked up.
+     */
+    private function hasState(array $row): bool
+    {
+        return 'idle' !== $row['sendState'] || ($row['sendApproved'] && !$row['sent']);
     }
 
     private function describeState(array $row): string

@@ -10,8 +10,15 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 class DbalSendStorage implements SendStorageInterface
 {
-    /** SQL for reachedSubscribers(), for statements which must decide and change in one step */
-    public const REACHED = '(n.sent=1 OR EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id))';
+    /** Stored with "dryrun" if the test followed a scheduled send which had stopped */
+    public const STOPPED_BEFORE_TEST = 'A scheduled send stopped before this test send';
+
+    /**
+     * SQL for scheduledSendStarted(), for statements which must decide and change in one
+     * step. A send by hand is refused while an issue is "sending" or "failed".
+     */
+    public const STARTED = "(EXISTS (SELECT 1 FROM tl_newsletter_send_log s WHERE s.pid=n.id) OR (n.sent=1
+        AND (n.sendState IN ('sending', 'failed') OR (n.sendState='dryrun' AND n.sendError='".self::STOPPED_BEFORE_TEST."'))))";
 
     private const DUE = "n.sendApproved=1 AND n.sendAt!='' AND CAST(n.sendAt AS UNSIGNED)<=:now AND (n.sendState='sending' OR (n.sendState='idle' AND n.sent=0))";
 
@@ -94,9 +101,9 @@ class DbalSendStorage implements SendStorageInterface
         return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_newsletter_send_log WHERE pid=?', [$id]);
     }
 
-    public function reachedSubscribers(int $id): bool
+    public function scheduledSendStarted(int $id): bool
     {
-        return (bool) $this->connection->fetchOne('SELECT 1 FROM tl_newsletter n WHERE n.id=? AND '.self::REACHED, [$id]);
+        return (bool) $this->connection->fetchOne('SELECT 1 FROM tl_newsletter n WHERE n.id=? AND '.self::STARTED, [$id]);
     }
 
     public function remainingAddresses(Issue $issue): array
@@ -155,8 +162,13 @@ class DbalSendStorage implements SendStorageInterface
 
     public function markDryRun(int $id): void
     {
-        // Not if the test has been cancelled meanwhile
-        $this->connection->update('tl_newsletter', ['sendState' => 'dryrun', 'sendLock' => 0], ['id' => $id, 'sendState' => 'sending']);
+        // Not if the test has been cancelled meanwhile. The error is set first, as the
+        // condition reads the state
+        $this->connection->executeStatement(
+            "UPDATE tl_newsletter n SET n.sendError=IF(".self::STARTED.", ?, ''), n.sendState='dryrun', n.sendLock=0
+                WHERE n.id=? AND n.sendState='sending'",
+            [self::STOPPED_BEFORE_TEST, $id],
+        );
     }
 
     public function markFailed(int $id, string $error): void

@@ -209,11 +209,11 @@ class ScheduledSendRunner
     }
 
     /**
-     * A test must not replace the numbers of an issue which subscribers already got.
+     * A test must not replace the numbers of a send to the subscribers.
      */
     private function storeCounts(Issue $issue, int $done, int $total): void
     {
-        if ($issue->testOnly && $this->storage->reachedSubscribers($issue->id)) {
+        if ($issue->testOnly && $this->storage->scheduledSendStarted($issue->id)) {
             $done = $this->storage->countDone($issue->id);
             $total = $done + $this->storage->countRemaining($issue);
         }

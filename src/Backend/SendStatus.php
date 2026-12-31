@@ -38,21 +38,21 @@ class SendStatus
         return \count($this->testRecipients($row));
     }
 
-    public function reachedSubscribers(array $row): bool
+    public function scheduledSendStarted(array $row): bool
     {
-        return $this->storage->reachedSubscribers((int) $row['id']);
+        return $this->storage->scheduledSendStarted((int) $row['id']);
     }
 
     /**
      * The numbers to store when a send starts again or stops, so that none of an
-     * earlier attempt (or of the other mode) remain. Once subscribers got the issue
-     * they are always those of the subscribers.
+     * earlier attempt (or of the other mode) remain. Once the send to the
+     * subscribers has started they are always those of the subscribers.
      *
      * @return array{sendDone: int, sendTotal: int}
      */
     public function freshCounts(array $row): array
     {
-        if ($row['sendTestOnly'] && !$this->reachedSubscribers($row)) {
+        if ($row['sendTestOnly'] && !$this->scheduledSendStarted($row)) {
             return ['sendDone' => 0, 'sendTotal' => $this->countTestRecipients($row)];
         }
 

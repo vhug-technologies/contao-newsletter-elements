@@ -105,8 +105,9 @@ class NewsletterActions
     }
 
     /**
-     * Removes the approval. A partly sent issue becomes or stays "failed", so it can
-     * be continued. Everything else goes back to "idle".
+     * Removes the approval. An issue on which the send to the subscribers has started
+     * becomes or stays "failed", so it can be continued. Everything else goes back to
+     * "idle".
      */
     public function cancelSend(DataContainer $dc): void
     {
@@ -114,21 +115,21 @@ class NewsletterActions
         $this->checkToken();
         $test = (bool) $newsletter['sendTestOnly'];
 
-        // Only if no subscriber can have the issue. Decided by the statement itself, as
-        // a running send may reach the first one at any moment
-        $unreached = 'WHERE n.id=? AND n.sendApproved=1 AND NOT '.DbalSendStorage::REACHED;
+        // Only if no send has started. Decided by the statement itself, as a running
+        // send may reach the first subscriber at any moment
+        $unstarted = "WHERE n.id=? AND n.sendApproved=1 AND n.sendState!='sent' AND NOT ".DbalSendStorage::STARTED;
         $changed = $test
-            ? $this->connection->executeStatement("UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0, n.sendState='idle', n.sendDone=0, n.sendTotal=0, n.sendError='' $unreached", [$newsletter['id']])
+            ? $this->connection->executeStatement("UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0, n.sendDone=0, n.sendTotal=0, n.sendError='', n.sendState='idle' $unstarted", [$newsletter['id']])
             : $this->connection->executeStatement(
                 "UPDATE tl_newsletter n SET n.sendApproved=0, n.sendLock=0,
                     n.sendError=IF(n.sendState='failed' AND n.sendError='', ?, n.sendError),
-                    n.sendState=IF(n.sendState='sending', 'idle', n.sendState) $unreached",
+                    n.sendState=IF(n.sendState='sending', 'idle', n.sendState) $unstarted",
                 [$this->trans('nlCancelledPartly'), $newsletter['id']],
             );
 
-        if (!$changed && $this->status->reachedSubscribers($newsletter)) {
+        if (!$changed && $this->status->scheduledSendStarted($newsletter)) {
             $counts = $this->status->freshCounts($newsletter);
-            // "idle" stays: such an issue has been sent by hand, or is never picked up
+            // "idle" stays: such an issue may have been sent by hand since
             $changed = $this->connection->executeStatement(
                 "UPDATE tl_newsletter SET sendApproved=0, sendLock=0,
                     sendDone=IF(sendState='idle', sendDone, ?), sendTotal=IF(sendState='idle', sendTotal, ?),

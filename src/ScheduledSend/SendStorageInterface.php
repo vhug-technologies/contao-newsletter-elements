@@ -36,10 +36,12 @@ interface SendStorageInterface
     public function countDone(int $id): int;
 
     /**
-     * Whether subscribers may already have got the issue: the "sent" flag or an entry
-     * in the send log. The stored numbers say nothing about it.
+     * Whether it is certain that the scheduled send has started on this issue, so that
+     * it may be continued. Proof is an entry in the send log. The "sent" flag alone is
+     * none, a send by hand sets it too: it only counts in a state which nothing but the
+     * scheduled send can have led to.
      */
-    public function reachedSubscribers(int $id): bool;
+    public function scheduledSendStarted(int $id): bool;
 
     /**
      * The addresses which countRemaining() counts, sorted.
